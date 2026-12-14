@@ -1,44 +1,27 @@
-import React, { useState, useEffect, useRef, type FormEvent } from 'react';
+'use client';
+
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
-  Ban,
-  CheckCircle2,
   Activity,
-  Smartphone,
-  Monitor,
-  Copy,
-  Check,
-  Play,
-  Pause,
-  Volume2,
-  VolumeX,
-  Maximize2,
-  Lock,
-  Unlock,
-  ShieldAlert,
   ArrowRight,
-  Moon,
-  Sun,
-  FileText,
+  Ban,
   Calendar,
-  RotateCcw,
+  Check,
+  CheckCircle2,
+  Copy,
   Eye,
+  FileText,
+  Lock,
+  Moon,
+  RotateCcw,
   Search,
-  Terminal
+  ShieldAlert,
+  Sun,
+  Unlock,
 } from 'lucide-react';
-
-/**
- * TESTING ROOM: A Short Film (Written & Directed by Kael Ang)
- * Sponsor Pre-Access Screening Portal
- * Production Stack: Vercel (Hosting + Edge/API Routes) + Supabase (PostgreSQL + RLS)
- *
- * Key Privacy Convention:
- * - Format: TR-[4-CHAR CROCKFORD BASE32]-[4-CHAR CROCKFORD BASE32]
- * - Non-sequential, zero PII embedded in key, no ambiguous chars (0/O, 1/I/L excluded)
- */
-
-const FIVE_DAYS_MS = 5 * 24 * 60 * 60 * 1000; // 120 hours in milliseconds
-
-type SponsorStatus = 'UNUSED' | 'ACTIVE' | 'EXPIRED';
+import FilmPlayer, { type FilmPlayerHandle } from '@/components/film-player';
+import { ADMIN_POLL_INTERVAL_MS, HEARTBEAT_INTERVAL_MS, PLAYBACK_REFRESH_AFTER_MS } from '@/lib/constants';
+import { formatCountdown, type SponsorStatus } from '@/lib/timer';
 
 type SponsorRecord = {
   code: string;
@@ -50,6 +33,7 @@ type SponsorRecord = {
   views: number;
   lastDevice: string;
   revoked: boolean;
+  accessMinutes: number;
 };
 
 type ViewState = 'GATEKEEPER' | 'SCREENING' | 'EXPIRED' | 'REVOKED' | 'ADMIN';
@@ -67,384 +51,59 @@ type ConfirmAction = {
   action: 'RESTORE' | 'KILL';
 };
 
-// Single-Step Hidden Admin Key (In production, validate server-side against process.env.ADMIN_MASTER_KEY)
-const ADMIN_GATE_KEY = 'TR-ADM-88X4-Q9L2';
+type LogEntry = {
+  id: string;
+  eventType: string;
+  deviceInfo: string;
+  ipHashPrefix: string;
+  createdAt: string;
+};
 
-// Fixed Registry of Non-Sequential High-Entropy Sponsor Keys (Mirrors Supabase `sponsor_keys` table)
-const INITIAL_SPONSOR_REGISTRY: SponsorRecord[] = [
-  {
-    code: 'TR-9K4M-X7P2',
-    sponsorName: 'AURELIA VANCE',
-    status: 'UNUSED',
-    remainingMs: FIVE_DAYS_MS,
-    expiresAt: null,
-    activatedAt: null,
-    views: 0,
-    lastDevice: '—',
-    revoked: false
-  },
-  {
-    code: 'TR-4H8N-W2C9',
-    sponsorName: 'MARCUS THORNE',
-    status: 'ACTIVE',
-    remainingMs: ((2 * 24 + 14) * 3600 + 22 * 60 + 10) * 1000,
-    expiresAt: Date.now() + ((2 * 24 + 14) * 3600 + 22 * 60 + 10) * 1000,
-    activatedAt: 'DEC 11, 2026 // 13:12 UTC',
-    views: 2,
-    lastDevice: 'MACOS // SAFARI',
-    revoked: false
-  },
-  {
-    code: 'TR-7V3R-M6D5',
-    sponsorName: 'ELENA ROSTOVA',
-    status: 'UNUSED',
-    remainingMs: FIVE_DAYS_MS,
-    expiresAt: null,
-    activatedAt: null,
-    views: 0,
-    lastDevice: '—',
-    revoked: false
-  },
-  {
-    code: 'TR-2P9J-L5F8',
-    sponsorName: 'JULIAN MERCER',
-    status: 'UNUSED',
-    remainingMs: FIVE_DAYS_MS,
-    expiresAt: null,
-    activatedAt: null,
-    views: 0,
-    lastDevice: '—',
-    revoked: false
-  },
-  {
-    code: 'TR-6B1Q-Z8T4',
-    sponsorName: 'VICTOR KAEL',
-    status: 'EXPIRED',
-    remainingMs: 0,
-    expiresAt: Date.now() - 3600000,
-    activatedAt: 'DEC 06, 2026 // 21:45 UTC',
-    views: 4,
-    lastDevice: 'WIN11 // CHROME',
-    revoked: false
-  }
-];
+type LogsModal = {
+  code: string;
+  sponsorName: string;
+  logs: LogEntry[];
+  loading: boolean;
+  error: string;
+};
+
+type SponsorPayload = {
+  code: string;
+  sponsorName: string;
+  status: SponsorStatus;
+  remainingMs: number;
+  expiresAt: string | null;
+  activatedAt: string | null;
+  views: number;
+  lastDevice: string;
+  revoked: boolean;
+  accessMinutes: number;
+};
 
 const ADMIN_FILTERS: Array<'ALL' | SponsorStatus | 'REVOKED'> = [
   'ALL',
   'ACTIVE',
   'UNUSED',
   'EXPIRED',
-  'REVOKED'
+  'REVOKED',
 ];
 
-const DEMO_STATES: Array<{ id: ViewState; label: string }> = [
-  { id: 'GATEKEEPER', label: 'GATE' },
-  { id: 'SCREENING', label: '5D' },
-  { id: 'EXPIRED', label: 'END' },
-  { id: 'REVOKED', label: 'KILL' },
-  { id: 'ADMIN', label: 'ADM' }
-];
-
-// Interactive Experimental Arthouse Film Player (16:9 Canvas Simulation + Custom Controls)
-const ExperimentalFilmPlayer = ({ sponsorCode, lowFx }: { sponsorCode: string; lowFx: boolean }) => {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [isPlaying, setIsPlaying] = useState(true);
-  const [isMuted, setIsMuted] = useState(false);
-  const [progress, setProgress] = useState(14); // 0 to 100% of 5:00 runtime
-  const [subliminalWord, setSubliminalWord] = useState('OBSERVE');
-  const [activeSlideIndex, setActiveSlideIndex] = useState(0);
-  const playerContainerRef = useRef<HTMLDivElement>(null);
-
-  const testSequenceWords = [
-    'OBSERVE',
-    'RESPOND',
-    'PERCEPTION',
-    'MEMORY',
-    'FEAR',
-    'BIAS',
-    'SUBJECT',
-    'WHO TAUGHT YOU TO SEE?'
-  ];
-
-  // Cycle subliminal image-association test cards while playing
-  useEffect(() => {
-    if (!isPlaying) return;
-    const wordTimer = setInterval(() => {
-      setActiveSlideIndex((prev) => {
-        const next = (prev + 1) % testSequenceWords.length;
-        setSubliminalWord(testSequenceWords[next]);
-        return next;
-      });
-    }, 3200);
-
-    const progressTimer = setInterval(() => {
-      setProgress((prev) => (prev >= 100 ? 0 : prev + 0.15));
-    }, 450);
-
-    return () => {
-      clearInterval(wordTimer);
-      clearInterval(progressTimer);
-    };
-  }, [isPlaying]);
-
-  // Procedural 35mm Black & White Projector Grain & Rorschach / Optical Illusion Canvas
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    let animationFrameId: number;
-    let frameCount = 0;
-
-    const resizeCanvas = () => {
-      const parent = canvas.parentElement;
-      if (parent) {
-        canvas.width = parent.clientWidth;
-        canvas.height = parent.clientHeight;
-      }
-    };
-
-    resizeCanvas();
-    window.addEventListener('resize', resizeCanvas);
-
-    const render = () => {
-      frameCount++;
-      const w = canvas.width;
-      const h = canvas.height;
-
-      // Deep monochrome base with slight projector flicker
-      const flicker = isPlaying && !lowFx ? Math.random() * 10 : 0;
-      ctx.fillStyle = `rgb(${14 + flicker}, ${14 + flicker}, ${13 + flicker})`;
-      ctx.fillRect(0, 0, w, h);
-
-      // Clinical corridor perspective lines
-      ctx.strokeStyle = 'rgba(242, 242, 240, 0.12)';
-      ctx.lineWidth = 1;
-      const cx = w / 2;
-      const cy = h / 2;
-      const boxW = w * 0.34;
-      const boxH = h * 0.38;
-
-      ctx.strokeRect(cx - boxW / 2, cy - boxH / 2, boxW, boxH);
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(cx - boxW / 2, cy - boxH / 2);
-      ctx.moveTo(w, 0);
-      ctx.lineTo(cx + boxW / 2, cy - boxH / 2);
-      ctx.moveTo(0, h);
-      ctx.lineTo(cx - boxW / 2, cy + boxH / 2);
-      ctx.moveTo(w, h);
-      ctx.lineTo(cx + boxW / 2, cy + boxH / 2);
-      ctx.stroke();
-
-      // Symmetrical Rorschach / Psychological Test Inkblot Pulse
-      const pulse = isPlaying && !lowFx ? Math.sin(frameCount * 0.04) * 14 : 0;
-      ctx.save();
-      ctx.translate(cx, cy);
-
-      for (let i = 0; i < 6; i++) {
-        const radius = 26 + i * 11 + pulse * (i % 2 === 0 ? 0.5 : -0.4);
-        const offsetX = Math.sin(activeSlideIndex + i * 1.4) * 32;
-        const offsetY = Math.cos(activeSlideIndex * 0.8 + i) * 22;
-
-        ctx.fillStyle =
-          i % 2 === 0
-            ? 'rgba(242, 242, 240, 0.85)'
-            : 'rgba(24, 24, 22, 0.9)';
-
-        // Left lobe
-        ctx.beginPath();
-        ctx.arc(-offsetX, offsetY, Math.max(6, radius * 0.55), 0, Math.PI * 2);
-        ctx.fill();
-
-        // Mirrored right lobe
-        ctx.beginPath();
-        ctx.arc(offsetX, offsetY, Math.max(6, radius * 0.55), 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Brief subliminal crimson flash every ~140 frames (disabled in Low FX mode)
-      if (isPlaying && !lowFx && frameCount % 140 < 4) {
-        ctx.fillStyle = 'rgba(200, 16, 46, 0.22)';
-        ctx.fillRect(-cx, -cy, w, h);
-      }
-
-      ctx.restore();
-
-      // Analog 35mm film grain speckles & vertical scratches (disabled in Low FX mode)
-      if (isPlaying && !lowFx) {
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
-        for (let i = 0; i < 95; i++) {
-          const gx = Math.random() * w;
-          const gy = Math.random() * h;
-          ctx.fillRect(gx, gy, 1.5, 1.5);
-        }
-
-        if (Math.random() > 0.72) {
-          const scratchX = Math.random() * w;
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.07)';
-          ctx.beginPath();
-          ctx.moveTo(scratchX, 0);
-          ctx.lineTo(scratchX + (Math.random() - 0.5) * 4, h);
-          ctx.stroke();
-        }
-      }
-
-      animationFrameId = requestAnimationFrame(render);
-    };
-
-    render();
-
-    return () => {
-      cancelAnimationFrame(animationFrameId);
-      window.removeEventListener('resize', resizeCanvas);
-    };
-  }, [isPlaying, activeSlideIndex, lowFx]);
-
-  const formatFilmTime = (pct: number) => {
-    const totalSeconds = Math.floor((pct / 100) * 300); // 5-minute short film (300s)
-    const mins = String(Math.floor(totalSeconds / 60)).padStart(2, '0');
-    const secs = String(totalSeconds % 60).padStart(2, '0');
-    return `${mins}:${secs}`;
+function mapSponsor(raw: SponsorPayload): SponsorRecord {
+  return {
+    code: raw.code,
+    sponsorName: raw.sponsorName,
+    status: raw.status,
+    remainingMs: raw.remainingMs,
+    expiresAt: raw.expiresAt ? Date.parse(raw.expiresAt) : null,
+    activatedAt: raw.activatedAt,
+    views: raw.views,
+    lastDevice: raw.lastDevice || '—',
+    revoked: raw.revoked,
+    accessMinutes: raw.accessMinutes,
   };
-
-  const handleFullscreen = () => {
-    if (!playerContainerRef.current) return;
-    if (document.fullscreenElement) {
-      document.exitFullscreen().catch(() => {});
-    } else {
-      playerContainerRef.current.requestFullscreen().catch(() => {});
-    }
-  };
-
-  return (
-    <div
-      ref={playerContainerRef}
-      className="relative w-full bg-[#0D0D0B] border border-[#C8102E]/60 shadow-2xl overflow-hidden group"
-    >
-      {/* Top Watermark Bar inside Player */}
-      <div className="absolute top-0 left-0 right-0 z-20 flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2.5 sm:py-3 bg-gradient-to-b from-black/90 to-transparent pointer-events-none">
-        <div className="flex items-center gap-2">
-          <span className="inline-block w-2 h-2 rounded-full bg-[#C8102E] animate-pulse shrink-0" />
-          <span className="font-mono text-[9px] sm:text-[11px] tracking-[0.14em] sm:tracking-[0.2em] text-[#F2F2F0]/90 uppercase truncate">
-            PRE-RELEASE MASTER // WORKPRINT
-          </span>
-        </div>
-      </div>
-
-      {/* 16:9 Screening Viewport */}
-      <div
-        onClick={() => setIsPlaying(!isPlaying)}
-        className="relative w-full aspect-video cursor-pointer flex items-center justify-center overflow-hidden"
-      >
-        <canvas ref={canvasRef} className="absolute inset-0 w-full h-full block" />
-
-        {/* Subtle Low-Opacity Watermark Overlay Along the Video */}
-        <div className="absolute inset-0 z-10 pointer-events-none select-none flex flex-col justify-between p-4 sm:p-10 opacity-[0.065]">
-          <div className="flex justify-between gap-2 font-mono text-[9px] sm:text-sm tracking-[0.2em] sm:tracking-[0.35em] text-[#F2F2F0] uppercase">
-            <span>{sponsorCode}</span>
-            <span>{sponsorCode}</span>
-          </div>
-          <div className="flex justify-center -rotate-6 font-mono text-xs sm:text-2xl tracking-[0.22em] sm:tracking-[0.45em] text-[#F2F2F0] uppercase text-center">
-            <span>{sponsorCode} // CONFIDENTIAL</span>
-          </div>
-          <div className="flex justify-between gap-2 font-mono text-[9px] sm:text-sm tracking-[0.2em] sm:tracking-[0.35em] text-[#F2F2F0] uppercase">
-            <span>{sponsorCode}</span>
-            <span>{sponsorCode}</span>
-          </div>
-        </div>
-
-        {/* Center Clinical Test Prompt Overlay */}
-        <div className="relative z-10 text-center px-4 sm:px-6 pointer-events-none select-none max-w-full">
-          <p className="font-mono text-[9px] sm:text-xs tracking-[0.18em] sm:tracking-[0.35em] text-[#F2F2F0]/60 uppercase mb-1.5 sm:mb-2">
-            STIMULUS 0{activeSlideIndex + 1} / 08 — STATE FIRST WORD
-          </p>
-          <h3 className="text-xl sm:text-5xl md:text-6xl font-black tracking-tighter text-[#C8102E] uppercase drop-shadow-[0_2px_12px_rgba(0,0,0,0.95)] break-words">
-            {subliminalWord}
-          </h3>
-        </div>
-
-        {/* Center Play Overlay when Paused */}
-        {!isPlaying && (
-          <div className="absolute inset-0 z-20 bg-black/65 flex flex-col items-center justify-center backdrop-blur-[2px]">
-            <div className="w-16 h-16 sm:w-20 sm:h-20 border-2 border-[#C8102E] bg-[#181816] flex items-center justify-center text-[#C8102E] hover:bg-[#C8102E] hover:text-[#181816] transition-colors">
-              <Play className="w-8 h-8 fill-current ml-1" />
-            </div>
-            <span className="mt-3 font-mono text-xs tracking-[0.25em] text-[#F2F2F0] uppercase">
-              SCREENING PAUSED // CLICK TO RESUME
-            </span>
-          </div>
-        )}
-      </div>
-
-      {/* Bottom Screening Controls */}
-      <div className="relative z-20 bg-[#11110F] border-t border-[#C8102E]/40 px-4 py-3">
-        {/* Scrubber Bar */}
-        <div
-          onClick={(e) => {
-            const rect = e.currentTarget.getBoundingClientRect();
-            const clickX = e.clientX - rect.left;
-            setProgress(Math.max(0, Math.min(100, (clickX / rect.width) * 100)));
-          }}
-          className="w-full h-2 bg-[#262623] cursor-pointer mb-3 relative group/bar"
-        >
-          <div
-            className="h-full bg-[#C8102E] transition-all duration-150"
-            style={{ width: `${progress}%` }}
-          />
-          <div
-            className="absolute top-1/2 -translate-y-1/2 w-3 h-3 bg-[#F2F2F0] border border-[#C8102E]"
-            style={{ left: `calc(${progress}% - 6px)` }}
-          />
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <button
-              type="button"
-              onClick={() => setIsPlaying(!isPlaying)}
-              className="flex items-center gap-2 text-xs font-mono tracking-widest uppercase text-[#F2F2F0] hover:text-[#C8102E] transition-colors py-1"
-            >
-              {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-              <span>{isPlaying ? 'PAUSE' : 'PLAY'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsMuted(!isMuted)}
-              className="flex items-center gap-1.5 text-xs font-mono tracking-widest uppercase text-[#F2F2F0]/80 hover:text-[#C8102E] transition-colors py-1"
-            >
-              {isMuted ? <VolumeX className="w-4 h-4 text-[#C8102E]" /> : <Volume2 className="w-4 h-4" />}
-              <span className="hidden sm:inline">{isMuted ? 'MUTED' : 'MONO SCORE'}</span>
-            </button>
-
-            <span className="font-mono text-xs text-[#C8102E] tracking-wider">
-              {formatFilmTime(progress)} <span className="text-[#F2F2F0]/40">/ 05:00</span>
-            </span>
-          </div>
-
-          <div className="flex items-center gap-4">
-            <span className="hidden md:inline-block font-mono text-[10px] tracking-[0.2em] text-[#F2F2F0]/50 uppercase">
-              MUX / CLOUDFLARE HLS STREAM READY
-            </span>
-            <button
-              type="button"
-              onClick={handleFullscreen}
-              className="flex items-center gap-1.5 text-xs font-mono tracking-widest uppercase text-[#F2F2F0] hover:text-[#C8102E] transition-colors py-1"
-              title="Toggle Fullscreen"
-            >
-              <Maximize2 className="w-4 h-4" />
-              <span className="hidden sm:inline">FULLSCREEN</span>
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-};
+}
 
 export default function App() {
-  // Application View State: 'GATEKEEPER' | 'SCREENING' | 'EXPIRED' | 'ADMIN'
   const [viewState, setViewState] = useState<ViewState>('GATEKEEPER');
   const [codeInput, setCodeInput] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
@@ -453,288 +112,379 @@ export default function App() {
   const [lowFx, setLowFx] = useState(false);
   const [isErrorGlitching, setIsErrorGlitching] = useState(false);
   const [isEnteringChamber, setIsEnteringChamber] = useState(false);
-
-  // Sponsor Registry State (Tracks live activation, countdowns, and anti-piracy revocation)
-  const [sponsorRegistry, setSponsorRegistry] = useState<SponsorRecord[]>(INITIAL_SPONSOR_REGISTRY);
+  const [sponsorRegistry, setSponsorRegistry] = useState<SponsorRecord[]>([]);
   const [welcomeSponsor, setWelcomeSponsor] = useState<{
     sponsorName: string;
     code: string;
     isFirstActivation: boolean;
   } | null>(null);
-
-  // Admin Filter & Search State
   const [adminSearch, setAdminSearch] = useState('');
   const [adminFilter, setAdminFilter] = useState<'ALL' | SponsorStatus | 'REVOKED'>('ALL');
-  const [nowTick, setNowTick] = useState(Date.now());
+  const [localTick, setLocalTick] = useState(() => Date.now());
+  const [clock, setClock] = useState({ serverNow: 0, syncedAt: 0 });
   const [confirmActionModal, setConfirmActionModal] = useState<ConfirmAction | null>(null);
-  const [phonePreview, setPhonePreview] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
-  // Disable right-click context menu globally across the portal
+  const [activeSession, setActiveSession] = useState<ActiveSession>({
+    code: '',
+    sponsorName: '',
+    expiresAt: 0,
+    expiredTimestamp: null,
+  });
+  const [activeTab, setActiveTab] = useState('statement');
+  const [hlsUrl, setHlsUrl] = useState<string | null>(null);
+  const [issueName, setIssueName] = useState('');
+  const [issueCode, setIssueCode] = useState('');
+  const [issueMinutes, setIssueMinutes] = useState('');
+  const [issueBusy, setIssueBusy] = useState(false);
+  const [issueNotice, setIssueNotice] = useState('');
+  const [adminError, setAdminError] = useState('');
+  const [logsModal, setLogsModal] = useState<LogsModal | null>(null);
+
+  const phonePreview = false;
+  const playerRef = useRef<FilmPlayerHandle>(null);
+  const hlsUrlRef = useRef<string | null>(null);
+  const tokenAppliedAt = useRef(0);
+  const elapsedProbe = useRef(false);
+  const refreshSessionRef = useRef<(force?: boolean) => Promise<void>>(async () => {});
+  const refreshSponsorsRef = useRef<() => Promise<void>>(async () => {});
+
+  const nowTick = clock.syncedAt ? clock.serverNow + (localTick - clock.syncedAt) : localTick;
+
+  const applyServerNow = (iso: string) => {
+    const syncedAt = Date.now();
+    const serverNow = Date.parse(iso);
+    if (Number.isNaN(serverNow)) return;
+    setClock({ serverNow, syncedAt });
+    setLocalTick(syncedAt);
+  };
+
   useEffect(() => {
-    const handleContextMenu = (e: globalThis.MouseEvent) => {
-      e.preventDefault();
+    const handleContextMenu = (event: globalThis.MouseEvent) => {
+      event.preventDefault();
     };
     document.addEventListener('contextmenu', handleContextMenu);
-    return () => {
-      document.removeEventListener('contextmenu', handleContextMenu);
-    };
+    return () => document.removeEventListener('contextmenu', handleContextMenu);
   }, []);
 
-  // Global 1-second clock tick for live admin countdowns
   useEffect(() => {
-    if (viewState !== 'ADMIN') return;
-    const ticker = setInterval(() => {
-      setNowTick(Date.now());
-    }, 1000);
+    const ticker = setInterval(() => setLocalTick(Date.now()), 1000);
     return () => clearInterval(ticker);
-  }, [viewState]);
+  }, []);
 
-  // Active Sponsor Session Data
-  const [activeSession, setActiveSession] = useState<ActiveSession>({
-    code: 'TR-9K4M-X7P2',
-    sponsorName: 'AURELIA VANCE',
-    expiresAt: Date.now() + FIVE_DAYS_MS,
-    expiredTimestamp: null
-  });
+  const triggerRejectionGlitch = (message: string) => {
+    setErrorMessage(message);
+    setIsErrorGlitching(false);
+    requestAnimationFrame(() => setIsErrorGlitching(true));
+    setTimeout(() => setIsErrorGlitching(false), 650);
+  };
 
-  // Live Countdown Tick State
-  const [remainingMs, setRemainingMs] = useState(FIVE_DAYS_MS);
+  async function refreshSponsors() {
+    try {
+      const response = await fetch('/api/admin/sponsors', { cache: 'no-store' });
+      if (response.status === 401 || response.status === 403) {
+        setViewState('GATEKEEPER');
+        return;
+      }
+      if (!response.ok) return;
+      const data = await response.json();
+      applyServerNow(data.serverNow);
+      setSponsorRegistry((data.sponsors as SponsorPayload[]).map(mapSponsor));
+    } catch {
+      // The next poll retries. A background failure should not cover the ledger.
+    }
+  }
 
-  // Screening Room Dossier Tab State
-  const [activeTab, setActiveTab] = useState('statement');
+  async function refreshSession(force = false) {
+    let response: Response;
+    try {
+      response = await fetch('/api/session/heartbeat', { cache: 'no-store' });
+    } catch {
+      return;
+    }
+    const data = await response.json().catch(() => ({}));
+    if (response.status === 403) {
+      playerRef.current?.halt();
+      setHlsUrl(null);
+      hlsUrlRef.current = null;
+      setActiveSession((prev) => ({
+        code: data.code || prev.code,
+        sponsorName: data.sponsorName || prev.sponsorName,
+        expiresAt: Date.now(),
+        expiredTimestamp: 'TERMINATED BY DIRECTORATE',
+      }));
+      setLightsOff(false);
+      setViewState('REVOKED');
+      return;
+    }
+    if (response.status === 410) {
+      playerRef.current?.halt();
+      setHlsUrl(null);
+      hlsUrlRef.current = null;
+      setActiveSession((prev) => ({
+        code: data.code || prev.code,
+        sponsorName: data.sponsorName || prev.sponsorName,
+        expiresAt: Date.now(),
+        expiredTimestamp: 'WINDOW CONCLUDED',
+      }));
+      setLightsOff(false);
+      setViewState('EXPIRED');
+      return;
+    }
+    if (response.status === 401) {
+      playerRef.current?.halt();
+      setHlsUrl(null);
+      hlsUrlRef.current = null;
+      setLightsOff(false);
+      setViewState('GATEKEEPER');
+      if (data?.status === 'SUPERSEDED') setErrorMessage(data.error);
+      return;
+    }
+    if (!response.ok || !data.expiresAt) return;
+    applyServerNow(data.serverNow);
+    setActiveSession((prev) => ({
+      code: data.code || prev.code,
+      sponsorName: data.sponsorName || prev.sponsorName,
+      expiresAt: Date.parse(data.expiresAt),
+      expiredTimestamp: null,
+    }));
+    const age = Date.now() - tokenAppliedAt.current;
+    if (force || !hlsUrlRef.current || age > PLAYBACK_REFRESH_AFTER_MS) {
+      hlsUrlRef.current = data.refreshedHlsUrl;
+      tokenAppliedAt.current = Date.now();
+      setHlsUrl(data.refreshedHlsUrl);
+    }
+  }
 
-  // Countdown Effect when in Screening View
+  refreshSessionRef.current = refreshSession;
+  refreshSponsorsRef.current = refreshSponsors;
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const admin = await fetch('/api/admin/sponsors', { cache: 'no-store' });
+        if (cancelled) return;
+        if (admin.ok) {
+          const data = await admin.json();
+          applyServerNow(data.serverNow);
+          setSponsorRegistry((data.sponsors as SponsorPayload[]).map(mapSponsor));
+          setViewState('ADMIN');
+          return;
+        }
+        const heartbeat = await fetch('/api/session/heartbeat', { cache: 'no-store' });
+        if (cancelled) return;
+        if (heartbeat.ok) {
+          const data = await heartbeat.json();
+          applyServerNow(data.serverNow);
+          tokenAppliedAt.current = Date.now();
+          hlsUrlRef.current = data.refreshedHlsUrl;
+          setHlsUrl(data.refreshedHlsUrl);
+          setActiveSession({
+            code: data.code,
+            sponsorName: data.sponsorName,
+            expiresAt: Date.parse(data.expiresAt),
+            expiredTimestamp: null,
+          });
+          setViewState('SCREENING');
+          return;
+        }
+        if (heartbeat.status === 403 || heartbeat.status === 410) {
+          const data = await heartbeat.json().catch(() => ({}));
+          setActiveSession({
+            code: data.code || '',
+            sponsorName: data.sponsorName || '',
+            expiresAt: Date.now(),
+            expiredTimestamp: heartbeat.status === 410 ? 'WINDOW CONCLUDED' : 'TERMINATED BY DIRECTORATE',
+          });
+          setViewState(heartbeat.status === 410 ? 'EXPIRED' : 'REVOKED');
+        }
+      } catch {
+        // The gate stays up when the API cannot be reached.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // Session restore runs once on load.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useEffect(() => {
     if (viewState !== 'SCREENING') return;
-
-    const updateTimer = () => {
-      const diff = activeSession.expiresAt - Date.now();
-      if (diff <= 0) {
-        setRemainingMs(0);
-        const expiredTimeStr = new Date().toUTCString().toUpperCase();
-        setActiveSession((prev) => ({
-          ...prev,
-          expiredTimestamp: expiredTimeStr
-        }));
-        setSponsorRegistry((prev) =>
-          prev.map((item) =>
-            item.code === activeSession.code
-              ? { ...item, status: 'EXPIRED', remainingMs: 0 }
-              : item
-          )
-        );
-        setLightsOff(false);
-        setViewState('EXPIRED');
-      } else {
-        setRemainingMs(diff);
-      }
+    const ping = () => {
+      void refreshSessionRef.current(false);
     };
+    const id = setInterval(ping, HEARTBEAT_INTERVAL_MS);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') ping();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [viewState]);
 
-    updateTimer();
-    const interval = setInterval(updateTimer, 1000);
-    return () => clearInterval(interval);
-  }, [viewState, activeSession.expiresAt, activeSession.code]);
+  useEffect(() => {
+    if (viewState !== 'ADMIN') return;
+    void refreshSponsorsRef.current();
+    const id = setInterval(() => {
+      void refreshSponsorsRef.current();
+    }, ADMIN_POLL_INTERVAL_MS);
+    return () => clearInterval(id);
+  }, [viewState]);
 
-  // Format milliseconds into DD : HH : MM : SS
-  const formatCountdown = (ms: number) => {
-    const totalSeconds = Math.max(0, Math.floor(ms / 1000));
-    const days = String(Math.floor(totalSeconds / 86400)).padStart(2, '0');
-    const hours = String(Math.floor((totalSeconds % 86400) / 3600)).padStart(2, '0');
-    const minutes = String(Math.floor((totalSeconds % 3600) / 60)).padStart(2, '0');
-    const seconds = String(totalSeconds % 60).padStart(2, '0');
-    return { days, hours, minutes, seconds };
-  };
+  const remainingMs = Math.max(0, activeSession.expiresAt - nowTick);
 
-  // Validate and activate sponsor code
-  const triggerRejectionGlitch = (msg: string) => {
-    setErrorMessage(msg);
-    setIsErrorGlitching(false);
-    requestAnimationFrame(() => {
-      setIsErrorGlitching(true);
-    });
-    setTimeout(() => {
-      setIsErrorGlitching(false);
-    }, 650);
-  };
+  useEffect(() => {
+    if (viewState !== 'SCREENING' || remainingMs > 0) {
+      elapsedProbe.current = false;
+      return;
+    }
+    if (elapsedProbe.current) return;
+    elapsedProbe.current = true;
+    void refreshSessionRef.current(false);
+  }, [viewState, remainingMs]);
 
-  const handleCodeSubmit = (e: FormEvent<HTMLFormElement>, overrideCode: string | null = null) => {
-    if (e) e.preventDefault();
-    const rawCode = (overrideCode !== null ? overrideCode : codeInput).trim().toUpperCase();
-
+  const handleCodeSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const rawCode = codeInput.trim();
     if (!rawCode) {
       triggerRejectionGlitch('KEY REQUIRED.');
       return;
     }
-    // Simulate brief clinical verification handshake (Vercel API -> Supabase lookup)
     setIsVerifying(true);
-    setTimeout(() => {
-      setIsVerifying(false);
-
-      // 1. Direct Single-Step Hidden Admin Clearance
-      if (rawCode === ADMIN_GATE_KEY) {
+    setErrorMessage('');
+    try {
+      const response = await fetch('/api/auth/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: rawCode }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (response.status === 429 || response.status === 401 || response.status === 400) {
+        triggerRejectionGlitch(data.error || 'ACCESS DENIED // INVALID KEY.');
+        return;
+      }
+      if (response.status === 403) {
         setIsEnteringChamber(true);
-        setTimeout(() => {
+        window.setTimeout(() => {
+          setIsEnteringChamber(false);
+          setActiveSession({
+            code: data.code || rawCode.toUpperCase(),
+            sponsorName: data.sponsorName || '',
+            expiresAt: Date.now(),
+            expiredTimestamp: 'TERMINATED BY DIRECTORATE',
+          });
+          setViewState('REVOKED');
+        }, 420);
+        return;
+      }
+      if (response.status === 410) {
+        setIsEnteringChamber(true);
+        window.setTimeout(() => {
+          setIsEnteringChamber(false);
+          setActiveSession({
+            code: data.code || rawCode.toUpperCase(),
+            sponsorName: data.sponsorName || '',
+            expiresAt: Date.now(),
+            expiredTimestamp: 'WINDOW CONCLUDED',
+          });
+          setViewState('EXPIRED');
+        }, 420);
+        return;
+      }
+      if (!response.ok || !data.role) {
+        triggerRejectionGlitch(data.error || 'SERVICE UNAVAILABLE.');
+        return;
+      }
+      if (data.role === 'ADMIN') {
+        setIsEnteringChamber(true);
+        window.setTimeout(() => {
           setIsEnteringChamber(false);
           setCodeInput('');
           setViewState('ADMIN');
         }, 380);
         return;
       }
-
-      // 2. Lookup Fixed Sponsor Registry
-      const sponsorRecord = sponsorRegistry.find((s) => s.code === rawCode);
-
-      if (!sponsorRecord) {
-        triggerRejectionGlitch('ACCESS DENIED // INVALID KEY.');
-        return;
-      }
-
-      if (sponsorRecord.revoked) {
-        setIsEnteringChamber(true);
-        setTimeout(() => {
-          setIsEnteringChamber(false);
-          setActiveSession({
-            code: sponsorRecord.code,
-            sponsorName: sponsorRecord.sponsorName,
-            expiresAt: Date.now(),
-            expiredTimestamp: 'TERMINATED BY DIRECTORATE'
-          });
-          setViewState('REVOKED');
-        }, 420);
-        return;
-      }
-
-      if (
-        sponsorRecord.status === 'EXPIRED' ||
-        (sponsorRecord.expiresAt && sponsorRecord.expiresAt <= Date.now())
-      ) {
-        setIsEnteringChamber(true);
-        setTimeout(() => {
-          setIsEnteringChamber(false);
-          setActiveSession({
-            code: sponsorRecord.code,
-            sponsorName: sponsorRecord.sponsorName,
-            expiresAt: Date.now(),
-            expiredTimestamp: 'WINDOW CONCLUDED'
-          });
-          setViewState('EXPIRED');
-        }, 420);
-        return;
-      }
-
-      // Activate UNUSED key (starts 5-day timer) or resume ACTIVE key
-      const now = Date.now();
-      const targetExpiry =
-        sponsorRecord.status === 'UNUSED'
-          ? now + FIVE_DAYS_MS
-          : sponsorRecord.expiresAt || now + sponsorRecord.remainingMs;
-
-      const updatedRemaining = Math.max(0, targetExpiry - now);
-
-      setSponsorRegistry((prev) =>
-        prev.map((item) =>
-          item.code === sponsorRecord.code
-            ? {
-                ...item,
-                status: 'ACTIVE',
-                expiresAt: targetExpiry,
-                remainingMs: updatedRemaining,
-                activatedAt:
-                  item.activatedAt ||
-                  new Date(now).toISOString().replace('T', ' ').slice(0, 16) + ' UTC',
-                views: item.views + 1,
-                lastDevice: 'CURRENT SESSION // WEB CLIENT'
-              }
-            : item
-        )
-      );
-
-      // Show Clinical Green Sponsor Welcome Banner before transitioning into Screening Room
+      applyServerNow(data.session.serverNow);
+      tokenAppliedAt.current = Date.now();
+      hlsUrlRef.current = data.playback.hlsUrl;
+      setHlsUrl(data.playback.hlsUrl);
+      const nextSession: ActiveSession = {
+        code: data.session.code,
+        sponsorName: data.session.sponsorName,
+        expiresAt: Date.parse(data.session.expiresAt),
+        expiredTimestamp: null,
+      };
       setWelcomeSponsor({
-        sponsorName: sponsorRecord.sponsorName,
-        code: sponsorRecord.code,
-        isFirstActivation: sponsorRecord.status === 'UNUSED'
+        sponsorName: data.session.sponsorName,
+        code: data.session.code,
+        isFirstActivation: Boolean(data.isFirstActivation),
       });
-
-      setTimeout(() => {
+      window.setTimeout(() => {
         setIsEnteringChamber(true);
-        setTimeout(() => {
+        window.setTimeout(() => {
           setIsEnteringChamber(false);
           setWelcomeSponsor(null);
-          setActiveSession({
-            code: sponsorRecord.code,
-            sponsorName: sponsorRecord.sponsorName,
-            expiresAt: targetExpiry,
-            expiredTimestamp: null
-          });
-          setRemainingMs(updatedRemaining);
+          setActiveSession(nextSession);
+          setCodeInput('');
           setViewState('SCREENING');
         }, 420);
       }, 2200);
-    }, 500);
+    } catch {
+      triggerRejectionGlitch('UPLINK FAILED // RETRY.');
+    } finally {
+      setIsVerifying(false);
+    }
   };
 
   const requestSponsorRevokeToggle = (sponsor: SponsorRecord) => {
     setConfirmActionModal({
       code: sponsor.code,
       sponsorName: sponsor.sponsorName,
-      action: sponsor.revoked ? 'RESTORE' : 'KILL'
+      action: sponsor.revoked ? 'RESTORE' : 'KILL',
     });
   };
 
-  const executeConfirmedRevokeToggle = () => {
+  const executeConfirmedRevokeToggle = async () => {
     if (!confirmActionModal) return;
-    const now = Date.now();
-    setSponsorRegistry((prev) =>
-      prev.map((item) => {
-        if (item.code !== confirmActionModal.code) return item;
-
-        if (confirmActionModal.action === 'KILL') {
-          // Freeze/pause remaining time while terminated so time does not tick away
-          const currentRemaining =
-            item.status === 'ACTIVE' && item.expiresAt
-              ? Math.max(0, item.expiresAt - now)
-              : item.remainingMs;
-          const isNowExpired = currentRemaining <= 0;
-
-          return {
-            ...item,
-            revoked: !isNowExpired,
-            status: isNowExpired ? 'EXPIRED' : item.status,
-            remainingMs: currentRemaining,
-            expiresAt: null
-          };
-        } else {
-          // Restore access: resume countdown from paused remainingMs (or expire immediately if 0)
-          if (item.remainingMs <= 0) {
-            return {
-              ...item,
-              revoked: false,
-              status: 'EXPIRED',
-              remainingMs: 0,
-              expiresAt: null
-            };
-          }
-
-          const resumedExpiry =
-            item.status === 'UNUSED' ? now + FIVE_DAYS_MS : now + item.remainingMs;
-
-          return {
-            ...item,
-            revoked: false,
-            status: 'ACTIVE',
-            remainingMs: resumedExpiry - now,
-            expiresAt: resumedExpiry
-          };
-        }
-      })
-    );
-    setConfirmActionModal(null);
+    setAdminError('');
+    try {
+      const response = await fetch(
+        `/api/admin/sponsors/${encodeURIComponent(confirmActionModal.code)}/toggle-revoke`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: confirmActionModal.action }),
+        },
+      );
+      const data = await response.json().catch(() => ({}));
+      if (data.serverNow) applyServerNow(data.serverNow);
+      if (data.sponsor) {
+        const mapped = mapSponsor(data.sponsor as SponsorPayload);
+        setSponsorRegistry((prev) => prev.map((item) => (item.code === mapped.code ? mapped : item)));
+      } else if (!response.ok) {
+        setAdminError(data.error || 'OVERRIDE FAILED.');
+      }
+      if (!response.ok && data.error && data.sponsor) setAdminError(data.error);
+      setConfirmActionModal(null);
+    } catch {
+      setAdminError('UPLINK FAILED // RETRY.');
+    }
   };
 
-  const handleLockSession = () => {
+  const handleLockSession = async () => {
+    playerRef.current?.halt();
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } catch {
+      // The gate is local even if the network drop fails.
+    }
     setLightsOff(false);
     setWelcomeSponsor(null);
+    setHlsUrl(null);
+    hlsUrlRef.current = null;
     setViewState('GATEKEEPER');
     setCodeInput('');
     setErrorMessage('');
@@ -745,7 +495,21 @@ export default function App() {
     setTimeout(() => {
       setCopiedCode((prev) => (prev === code ? null : prev));
     }, 1800);
-
+    const write = navigator.clipboard?.writeText(code);
+    if (write) {
+      write.catch(() => {
+        const textarea = document.createElement('textarea');
+        textarea.value = code;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textarea);
+      });
+      return;
+    }
     try {
       const textarea = document.createElement('textarea');
       textarea.value = code;
@@ -757,52 +521,91 @@ export default function App() {
       document.execCommand('copy');
       document.body.removeChild(textarea);
     } catch {
-      // Fallback visual confirmation still shown via copiedCode state
+      // The copied badge still confirms the click.
     }
   };
 
-  // Quick State Switcher Handler (for previewing all states easily)
-  const switchDemoState = (targetState: ViewState) => {
-    setLightsOff(false);
-    setWelcomeSponsor(null);
-    if (targetState === 'GATEKEEPER') {
-      setViewState('GATEKEEPER');
-      setErrorMessage('');
-    } else if (targetState === 'SCREENING') {
-      const targetExpiry = Date.now() + FIVE_DAYS_MS - 1000;
-      setActiveSession({
-        code: 'TR-9K4M-X7P2',
-        sponsorName: 'AURELIA VANCE',
-        expiresAt: targetExpiry,
-        expiredTimestamp: null
+  const issueKey = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setIssueBusy(true);
+    setAdminError('');
+    setIssueNotice('');
+    try {
+      const payload: { sponsorName: string; code?: string; accessMinutes?: number } = {
+        sponsorName: issueName.trim(),
+      };
+      if (issueCode.trim()) payload.code = issueCode.trim();
+      if (issueMinutes.trim()) payload.accessMinutes = Number(issueMinutes.trim());
+      const response = await fetch('/api/admin/sponsors', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
       });
-      setRemainingMs(FIVE_DAYS_MS - 1000);
-      setViewState('SCREENING');
-    } else if (targetState === 'EXPIRED') {
-      setActiveSession({
-        code: 'TR-6B1Q-Z8T4',
-        sponsorName: 'VICTOR KAEL',
-        expiresAt: Date.now(),
-        expiredTimestamp: 'DEC 11, 2026 — 21:45:00 UTC'
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        setAdminError(data.error || 'ISSUE FAILED.');
+        return;
+      }
+      setIssueName('');
+      setIssueCode('');
+      setIssueMinutes('');
+      setIssueNotice(`ISSUED // ${data.sponsor.code} // ${data.sponsor.accessMinutes} MIN`);
+      if (data.serverNow) applyServerNow(data.serverNow);
+      if (data.sponsor) {
+        const mapped = mapSponsor(data.sponsor as SponsorPayload);
+        setSponsorRegistry((prev) => [...prev, mapped]);
+      }
+      void refreshSponsorsRef.current();
+    } catch {
+      setAdminError('UPLINK FAILED // RETRY.');
+    } finally {
+      setIssueBusy(false);
+    }
+  };
+
+  const openLogs = async (sponsor: SponsorRecord) => {
+    setLogsModal({
+      code: sponsor.code,
+      sponsorName: sponsor.sponsorName,
+      logs: [],
+      loading: true,
+      error: '',
+    });
+    try {
+      const response = await fetch(`/api/admin/sponsors/${encodeURIComponent(sponsor.code)}/logs`, {
+        cache: 'no-store',
       });
-      setViewState('EXPIRED');
-    } else if (targetState === 'REVOKED') {
-      setActiveSession({
-        code: 'TR-4H8N-W2C9',
-        sponsorName: 'MARCUS THORNE',
-        expiresAt: Date.now(),
-        expiredTimestamp: 'SECURITY OVERRIDE // KEY REVOKED'
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        setLogsModal({
+          code: sponsor.code,
+          sponsorName: sponsor.sponsorName,
+          logs: [],
+          loading: false,
+          error: data.error || 'LOGS UNAVAILABLE.',
+        });
+        return;
+      }
+      setLogsModal({
+        code: data.code,
+        sponsorName: data.sponsorName,
+        logs: data.logs,
+        loading: false,
+        error: '',
       });
-      setViewState('REVOKED');
-    } else if (targetState === 'ADMIN') {
-      setViewState('ADMIN');
+    } catch {
+      setLogsModal({
+        code: sponsor.code,
+        sponsorName: sponsor.sponsorName,
+        logs: [],
+        loading: false,
+        error: 'UPLINK FAILED // RETRY.',
+      });
     }
   };
 
   const { days, hours, minutes, seconds } = formatCountdown(remainingMs);
   const isTheaterDimmed = viewState === 'SCREENING' && lightsOff;
-
-  // Filtered sponsor rows for Admin Anti-Piracy Registry
   const filteredSponsors = sponsorRegistry.filter((item) => {
     const matchesSearch =
       item.sponsorName.toLowerCase().includes(adminSearch.toLowerCase()) ||
@@ -1018,7 +821,7 @@ export default function App() {
               {!phonePreview && (
                 <span className="hidden sm:inline-block font-mono text-[11px] tracking-[0.25em] uppercase text-[#F2F2F0]/45">
                   {viewState === 'GATEKEEPER' && 'OBSERVATION LOCKED'}
-                  {viewState === 'SCREENING' && 'WINDOW ACTIVE // 120H'}
+                  {viewState === 'SCREENING' && 'WINDOW ACTIVE'}
                   {viewState === 'EXPIRED' && 'SESSION TERMINATED'}
                   {viewState === 'REVOKED' && 'SECURITY OVERRIDE // REVOKED'}
                 </span>
@@ -1090,7 +893,7 @@ export default function App() {
 
                 <div className="mt-5 sm:mt-6 pt-4 sm:pt-5 border-t border-[#22C55E]/25 font-mono text-[9px] sm:text-[10px] tracking-[0.16em] sm:tracking-[0.28em] uppercase text-[#22C55E]/75">
                   {welcomeSponsor.isFirstActivation
-                    ? 'INITIALIZING 120-HOUR SCREENING WINDOW...'
+                    ? 'INITIALIZING SCREENING WINDOW...'
                     : 'RESUMING ACTIVE SCREENING WINDOW...'}
                 </div>
               </div>
@@ -1134,6 +937,7 @@ export default function App() {
                         if (errorMessage) setErrorMessage('');
                       }}
                       placeholder="TR-XXXX-XXXX"
+                      aria-label="Sponsor access key"
                       autoComplete="off"
                       spellCheck="false"
                       className={`w-full bg-[#181816] border border-[#C8102E]/50 focus:border-[#C8102E] text-center font-mono ${
@@ -1213,7 +1017,15 @@ export default function App() {
           )}
 
           {/* 16:9 Experimental Film Player */}
-          <ExperimentalFilmPlayer sponsorCode={activeSession.code} lowFx={lowFx} />
+          <FilmPlayer
+            ref={playerRef}
+            sponsorCode={activeSession.code}
+            hlsUrl={hlsUrl}
+            lowFx={lowFx}
+            onNeedFreshToken={() => {
+              void refreshSessionRef.current(true);
+            }}
+          />
 
           {/* Below Media Player: Lights Off / Lights On Toggle (+ Low FX when dimmed) */}
           <div
@@ -1348,138 +1160,6 @@ export default function App() {
       )}
 
       {/* =====================================================================
-          STATE 3A: EXPIRED 5-DAY WINDOW VIEW
-         ===================================================================== */}
-      {viewState === 'EXPIRED' && (
-        <main className="relative z-10 flex-1 flex items-center justify-center px-4 sm:px-8 py-10 sm:py-16">
-          <div className="max-w-xl w-full bg-[#11110F]/95 border-2 border-[#C8102E] p-6 sm:p-12 text-center shadow-[0_0_70px_rgba(200,16,46,0.2)] relative">
-            <span className="absolute top-0 left-0 w-3 h-3 border-t-2 border-l-2 border-[#F2F2F0]" />
-            <span className="absolute top-0 right-0 w-3 h-3 border-t-2 border-r-2 border-[#F2F2F0]" />
-            <span className="absolute bottom-0 left-0 w-3 h-3 border-b-2 border-l-2 border-[#F2F2F0]" />
-            <span className="absolute bottom-0 right-0 w-3 h-3 border-b-2 border-r-2 border-[#F2F2F0]" />
-
-            <div className="w-12 h-12 sm:w-14 sm:h-14 mx-auto border border-[#C8102E] bg-[#C8102E]/15 flex items-center justify-center text-[#C8102E] mb-5 sm:mb-6">
-              <Lock className="w-6 h-6 sm:w-7 sm:h-7" />
-            </div>
-
-            <span className="font-mono text-[9px] sm:text-[11px] tracking-[0.18em] sm:tracking-[0.28em] uppercase text-[#C8102E] border border-[#C8102E]/50 px-3 py-1 inline-block mb-4">
-              120-HOUR PRE-ACCESS CONCLUDED
-            </span>
-
-            <h1
-              className={`${
-                phonePreview ? 'text-2xl' : 'text-2xl sm:text-5xl'
-              } font-black tracking-tight uppercase text-[#C8102E] leading-[0.95]`}
-            >
-              OBSERVATION
-              <br />
-              CLOSED.
-            </h1>
-
-            {/* Sponsor / Company / Team Recognition */}
-            <div className="mt-5 px-3">
-              <span className="block font-mono text-[9px] sm:text-[10px] tracking-[0.24em] uppercase text-[#F2F2F0]/45">
-                OFFICIAL SPONSOR
-              </span>
-              <div
-                className={`mt-1 ${
-                  phonePreview ? 'text-lg' : 'text-lg sm:text-2xl'
-                } font-black uppercase tracking-wide text-[#F2F2F0] break-words`}
-              >
-                {activeSession.sponsorName}
-              </div>
-            </div>
-
-            <div className="mt-4 inline-block bg-[#181816] border border-[#C8102E]/40 px-3.5 py-2 font-mono text-[11px] sm:text-xs text-[#F2F2F0]/80">
-              KEY: <span className="text-[#C8102E] font-bold">{activeSession.code}</span>
-            </div>
-
-            <p className="mt-5 text-xs sm:text-base leading-relaxed text-[#F2F2F0]/85 max-w-md mx-auto">
-              Thank you, <strong className="text-[#F2F2F0]">{activeSession.sponsorName}</strong>. Your 5-day sponsor pre-access window for{' '}
-              <strong className="text-[#C8102E]">Testing Room: A Short Film</strong> has concluded. We deeply appreciate your support in making this film possible.
-            </p>
-
-            <div className="mt-6 bg-[#181816] border border-[#C8102E]/60 p-3.5 sm:p-4 text-center">
-              <p className="font-mono text-[9px] sm:text-[11px] tracking-[0.14em] sm:tracking-[0.16em] uppercase text-[#F2F2F0]/85 leading-relaxed">
-                <span className="text-[#C8102E] font-bold">DO NOT SHARE // ANTI-PIRACY NOTICE:</span>{' '}
-                THIS SCREENING WAS STRICTLY FOR AUTHORIZED SPONSORS ONLY. PLEASE REFRAIN FROM PIRACY, RECORDING, OR UNAUTHORIZED DISTRIBUTION PRIOR TO OFFICIAL RELEASE.
-              </p>
-            </div>
-
-            <div className="mt-7 pt-5 border-t border-[#C8102E]/25 flex justify-center">
-              <button
-                type="button"
-                onClick={handleLockSession}
-                className="w-full sm:w-auto bg-[#C8102E] hover:bg-[#a50d25] text-[#181816] font-black text-xs tracking-[0.22em] uppercase px-6 py-3.5 sm:py-4 flex items-center justify-center gap-2.5 transition-colors cursor-pointer"
-              >
-                <RotateCcw className="w-4 h-4 stroke-[2.5]" />
-                <span>ENTER ANOTHER KEY</span>
-              </button>
-            </div>
-          </div>
-        </main>
-      )}
-
-      {/* =====================================================================
-          STATE 3B: INTENTIONALLY REVOKED / KILLED ACCESS VIEW
-         ===================================================================== */}
-      {viewState === 'REVOKED' && (
-        <main className="relative z-10 flex-1 flex items-center justify-center px-4 sm:px-8 py-12 sm:py-16">
-          <div className="max-w-xl w-full bg-[#11110F]/95 border-2 border-[#C8102E] p-6 sm:p-12 text-center shadow-[0_0_70px_rgba(200,16,46,0.28)] relative">
-            <span className="absolute top-0 left-0 w-3 h-3 border-t-2 border-l-2 border-[#F2F2F0]" />
-            <span className="absolute top-0 right-0 w-3 h-3 border-t-2 border-r-2 border-[#F2F2F0]" />
-            <span className="absolute bottom-0 left-0 w-3 h-3 border-b-2 border-l-2 border-[#F2F2F0]" />
-            <span className="absolute bottom-0 right-0 w-3 h-3 border-b-2 border-r-2 border-[#F2F2F0]" />
-
-            <div className="w-14 h-14 mx-auto bg-[#C8102E] flex items-center justify-center text-[#181816] mb-6">
-              <Ban className="w-7 h-7 stroke-[2.5]" />
-            </div>
-
-            <span className="font-mono text-[10px] sm:text-[11px] tracking-[0.28em] uppercase text-[#F2F2F0] bg-[#C8102E]/25 border border-[#C8102E]/60 px-3 py-1 inline-block mb-4">
-              CLEARANCE REVOKED // SECURITY LOCK
-            </span>
-
-            <h1
-              className={`${
-                phonePreview ? 'text-2xl tracking-tight' : 'text-2xl sm:text-5xl tracking-tight'
-              } font-black uppercase text-[#C8102E] leading-[0.95] break-words`}
-            >
-              ACCESS
-              <br />
-              TERMINATED.
-            </h1>
-
-            <div className="mt-6 inline-block bg-[#181816] border border-[#C8102E]/50 px-4 py-2 font-mono text-xs text-[#F2F2F0]/85">
-              KEY: <span className="text-[#C8102E] font-bold">{activeSession.code}</span>
-            </div>
-
-            <p className="mt-6 text-sm sm:text-base leading-relaxed text-[#F2F2F0]/85 max-w-md mx-auto">
-              This pre-access screening key has been intentionally deactivated by the production team. Playback privileges for{' '}
-              <strong className="text-[#C8102E]">Testing Room: A Short Film</strong> are permanently suspended.
-            </p>
-
-            <div className="mt-6 bg-[#181816] border border-[#C8102E]/60 p-4 text-center">
-              <p className="font-mono text-[10px] sm:text-[11px] tracking-[0.16em] uppercase text-[#F2F2F0]/85 leading-relaxed">
-                <span className="text-[#C8102E] font-bold">ANTI-PIRACY ENFORCEMENT:</span>{' '}
-                ALL WATERMARK TELEMETRY ASSOCIATED WITH THIS KEY HAS BEEN LOGGED. UNAUTHORIZED DISTRIBUTION OR CAPTURE IS STRICTLY PROHIBITED.
-              </p>
-            </div>
-
-            <div className="mt-8 pt-6 border-t border-[#C8102E]/25 flex justify-center">
-              <button
-                type="button"
-                onClick={handleLockSession}
-                className="w-full sm:w-auto bg-[#C8102E] hover:bg-[#a50d25] text-[#181816] font-black text-xs tracking-[0.24em] uppercase px-6 py-4 flex items-center justify-center gap-2.5 transition-colors cursor-pointer"
-              >
-                <RotateCcw className="w-4 h-4 stroke-[2.5]" />
-                <span>RETURN TO GATE</span>
-              </button>
-            </div>
-          </div>
-        </main>
-      )}
-
-      {/* =====================================================================
           STATE 4: HIDDEN ADMIN OVERSIGHT & ANTI-PIRACY DASHBOARD
          ===================================================================== */}
       {viewState === 'ADMIN' && (
@@ -1542,7 +1222,7 @@ export default function App() {
 
             <div className="bg-[#11110F]/95 border border-[#22C55E]/40 p-4">
               <span className="font-mono text-[10px] tracking-[0.24em] uppercase text-[#22C55E]/80 block">
-                ACTIVE WINDOWS (5D)
+                ACTIVE WINDOWS
               </span>
               <span className="text-3xl font-black text-[#22C55E] mt-1 block">
                 {
@@ -1580,6 +1260,53 @@ export default function App() {
             </div>
           </div>
 
+
+          <form onSubmit={issueKey} className="bg-[#11110F]/95 border border-[#C8102E]/40 p-4 mb-6 grid grid-cols-1 md:grid-cols-[1.4fr_1fr_0.7fr_auto] gap-3 items-end">
+            <label className="block">
+              <span className="font-mono text-[10px] tracking-[0.2em] uppercase text-[#F2F2F0]/45">SPONSOR NAME</span>
+              <input
+                value={issueName}
+                onChange={(event) => setIssueName(event.target.value)}
+                placeholder="NAME OR COMPANY"
+                aria-label="Sponsor name"
+                className="mt-2 w-full bg-[#181816] border border-[#C8102E]/40 focus:border-[#C8102E] text-[#F2F2F0] font-mono text-xs tracking-[0.14em] px-3 py-3 uppercase focus:outline-none"
+              />
+            </label>
+            <label className="block">
+              <span className="font-mono text-[10px] tracking-[0.2em] uppercase text-[#F2F2F0]/45">KEY (OPTIONAL)</span>
+              <input
+                value={issueCode}
+                onChange={(event) => setIssueCode(event.target.value)}
+                placeholder="TR-XXXX-XXXX"
+                aria-label="Optional sponsor key"
+                className="mt-2 w-full bg-[#181816] border border-[#C8102E]/40 focus:border-[#C8102E] text-[#F2F2F0] font-mono text-xs tracking-[0.14em] px-3 py-3 uppercase focus:outline-none"
+              />
+            </label>
+            <label className="block">
+              <span className="font-mono text-[10px] tracking-[0.2em] uppercase text-[#F2F2F0]/45">MINUTES</span>
+              <input
+                value={issueMinutes}
+                onChange={(event) => setIssueMinutes(event.target.value)}
+                inputMode="numeric"
+                placeholder="7200"
+                aria-label="Access minutes"
+                className="mt-2 w-full bg-[#181816] border border-[#C8102E]/40 focus:border-[#C8102E] text-[#F2F2F0] font-mono text-xs tracking-[0.14em] px-3 py-3 focus:outline-none"
+              />
+            </label>
+            <button
+              type="submit"
+              disabled={issueBusy}
+              className="bg-[#C8102E] hover:bg-[#e01435] disabled:opacity-60 text-[#181816] font-black text-xs tracking-[0.18em] uppercase px-4 py-3"
+            >
+              {issueBusy ? 'ISSUING...' : 'ISSUE KEY'}
+            </button>
+            {(issueNotice || adminError) && (
+              <p className={`md:col-span-4 font-mono text-[11px] tracking-[0.16em] uppercase ${adminError ? 'text-[#C8102E]' : 'text-[#22C55E]'}`}>
+                {adminError || issueNotice}
+              </p>
+            )}
+          </form>
+
           {/* Anti-Piracy Key Lookup & Status Filter */}
           <div className="bg-[#11110F]/95 border border-[#C8102E]/40 p-4 mb-6 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
             <div className="relative flex-1">
@@ -1589,6 +1316,7 @@ export default function App() {
                 value={adminSearch}
                 onChange={(e) => setAdminSearch(e.target.value)}
                 placeholder="TRACE KEY OR SPONSOR..."
+                aria-label="Trace key or sponsor"
                 className="w-full bg-[#181816] border border-[#C8102E]/40 focus:border-[#C8102E] text-[#F2F2F0] font-mono text-xs tracking-[0.16em] pl-10 pr-4 py-3 uppercase focus:outline-none"
               />
             </div>
@@ -1697,17 +1425,21 @@ export default function App() {
                           {t.days}D:{t.hours}H:{t.minutes}M:{t.seconds}S
                         </span>
                       ) : sponsor.status === 'UNUSED' ? (
-                        <span className="text-[#F2F2F0]/45 text-xs">120H STANDBY</span>
+                        <span className="text-[#F2F2F0]/45 text-xs">{t.days}D : {t.hours}H : {t.minutes}M : {t.seconds}S STANDBY</span>
                       ) : (
-                        <span className="text-[#F2F2F0]/35 text-xs">00D:00H:00M</span>
+                        <span className="text-[#F2F2F0]/35 text-xs">00D:00H:00M:00S</span>
                       )}
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#C8102E]/20 text-[11px] text-[#F2F2F0]/60">
+                  <button
+                    type="button"
+                    onClick={() => void openLogs(sponsor)}
+                    className="w-full flex items-center justify-between gap-2 pt-2 border-t border-[#C8102E]/20 text-[11px] text-[#F2F2F0]/60 hover:text-[#C8102E] cursor-pointer"
+                  >
                     <span>LOGS // PLAYS: {sponsor.views}</span>
                     <span className="truncate max-w-[175px]">{sponsor.lastDevice}</span>
-                  </div>
+                  </button>
 
                   <div className="pt-1">
                     {isEffectivelyExpired ? (
@@ -1828,7 +1560,7 @@ export default function App() {
                           </span>
                         ) : sponsor.status === 'UNUSED' ? (
                           <span className="text-[#F2F2F0]/45 tracking-widest">
-                            120H STANDBY
+                            {t.days}D : {t.hours}H : {t.minutes}M : {t.seconds}S STANDBY
                           </span>
                         ) : (
                           <span className="text-[#F2F2F0]/35 tracking-widest">
@@ -1838,10 +1570,16 @@ export default function App() {
                       </td>
 
                       <td className="py-4 px-4 text-[11px] text-[#F2F2F0]/60">
-                        <div>PLAYS: {sponsor.views}</div>
-                        <div className="text-[10px] text-[#F2F2F0]/40 truncate max-w-[220px]">
-                          {sponsor.lastDevice}
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void openLogs(sponsor)}
+                          className="text-left hover:text-[#C8102E] cursor-pointer"
+                        >
+                          <div>LOGS // PLAYS: {sponsor.views}</div>
+                          <div className="text-[10px] text-[#F2F2F0]/40 truncate max-w-[220px]">
+                            {sponsor.lastDevice}
+                          </div>
+                        </button>
                       </td>
 
                       <td className="py-4 px-4 text-right">
@@ -1888,7 +1626,7 @@ export default function App() {
             </div>
 
             <span className="font-mono text-[9px] sm:text-[11px] tracking-[0.18em] sm:tracking-[0.28em] uppercase text-[#D99B66] border border-[#D99B66]/45 px-3 py-1 inline-block mb-4">
-              120-HOUR PRE-ACCESS CONCLUDED
+              PRE-ACCESS WINDOW CONCLUDED
             </span>
 
             <h1
@@ -2004,6 +1742,38 @@ export default function App() {
         </main>
       )}
 
+
+      {logsModal && (
+        <div className="fixed inset-0 z-50 bg-[#080807]/90 backdrop-blur-sm flex items-center justify-center px-4">
+          <div className="max-w-lg w-full bg-[#11110F] border-2 border-[#C8102E] p-6 sm:p-8 shadow-[0_0_70px_rgba(200,16,46,0.35)] relative max-h-[80vh] overflow-y-auto">
+            <div className="font-mono text-xs tracking-[0.24em] uppercase text-[#C8102E] mb-2">DEVICE LOGS</div>
+            <h3 className="text-xl font-black uppercase tracking-tight text-[#F2F2F0]">{logsModal.sponsorName}</h3>
+            <p className="mt-1 font-mono text-xs text-[#C8102E]">{logsModal.code}</p>
+            {logsModal.loading && <p className="mt-4 font-mono text-xs tracking-[0.16em] uppercase text-[#F2F2F0]/60">READING LEDGER...</p>}
+            {logsModal.error && <p className="mt-4 font-mono text-xs tracking-[0.16em] uppercase text-[#C8102E]">{logsModal.error}</p>}
+            {!logsModal.loading && !logsModal.error && logsModal.logs.length === 0 && (
+              <p className="mt-4 font-mono text-xs tracking-[0.16em] uppercase text-[#F2F2F0]/50">NO EVENTS YET.</p>
+            )}
+            <ul className="mt-4 space-y-2">
+              {logsModal.logs.map((entry) => (
+                <li key={entry.id} className="bg-[#181816] border border-[#C8102E]/30 px-3 py-2 font-mono text-[11px] text-[#F2F2F0]/80">
+                  <div className="text-[#C8102E]">{entry.eventType}</div>
+                  <div>{entry.deviceInfo}</div>
+                  <div className="text-[#F2F2F0]/45">{entry.createdAt}{entry.ipHashPrefix ? ` // ${entry.ipHashPrefix}` : ''}</div>
+                </li>
+              ))}
+            </ul>
+            <button
+              type="button"
+              onClick={() => setLogsModal(null)}
+              className="mt-5 w-full py-3 border border-[#F2F2F0]/25 text-[#F2F2F0]/80 font-mono text-xs tracking-[0.2em] uppercase"
+            >
+              CLOSE
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* =====================================================================
           CONFIRMATION MODAL FOR KILL / RESTORE ACCESS
          ===================================================================== */}
@@ -2070,7 +1840,7 @@ export default function App() {
           SHARED FOOTER (TRADEMARK ON ALL PAGES; CREDITS ONLY IN 5D)
          ===================================================================== */}
       {!isTheaterDimmed && (
-        <footer className="relative z-10 w-full max-w-5xl mx-auto px-4 sm:px-8 pb-16 sm:pb-8 pt-4 text-center space-y-1.5 border-t border-[#C8102E]/15">
+        <footer className="relative z-10 w-full max-w-5xl mx-auto px-4 sm:px-8 pb-8 pt-4 text-center space-y-1.5 border-t border-[#C8102E]/15">
           {viewState === 'SCREENING' && (
             <p
               className={`font-mono ${
@@ -2088,51 +1858,6 @@ export default function App() {
             TESTING ROOM™ // ALL RIGHTS RESERVED // 2026
           </p>
         </footer>
-      )}
-
-      {/* =====================================================================
-          DISCREET CREATOR PREVIEW STATE SWITCHER
-         ===================================================================== */}
-      {!isTheaterDimmed && (
-        <div
-          className={`fixed bottom-2.5 sm:bottom-3 ${
-            phonePreview ? 'left-1/2 -translate-x-1/2 max-w-[95vw] py-2 px-2.5' : 'right-2 sm:right-3 max-w-[96vw] py-1.5 px-2 sm:px-2.5'
-          } z-50 bg-[#0D0D0B]/95 border border-[#C8102E]/40 backdrop-blur-md flex items-center justify-center gap-1.5 overflow-x-auto opacity-85 hover:opacity-100 transition-opacity`}
-        >
-          <Terminal className="w-3.5 h-3.5 text-[#C8102E] shrink-0 hidden xs:block" />
-          {DEMO_STATES.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => switchDemoState(item.id)}
-              className={`font-mono ${
-                phonePreview ? 'text-[10px] px-2 py-1' : 'text-[9px] sm:text-[10px] px-1.5 sm:px-2 py-0.5'
-              } tracking-[0.12em] sm:tracking-widest uppercase shrink-0 transition-colors cursor-pointer ${
-                viewState === item.id
-                  ? 'bg-[#C8102E] text-[#181816] font-bold'
-                  : 'text-[#F2F2F0]/60 hover:text-[#C8102E]'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-          <span className="w-px h-3.5 bg-[#C8102E]/30 mx-0.5 shrink-0" />
-          <button
-            type="button"
-            onClick={() => setPhonePreview(!phonePreview)}
-            title="Toggle Mobile Phone Viewport Preview"
-            className={`font-mono ${
-              phonePreview ? 'text-[10px] px-2 py-1' : 'text-[9px] sm:text-[10px] px-1.5 sm:px-2 py-0.5'
-            } tracking-[0.12em] sm:tracking-widest uppercase flex items-center gap-1 shrink-0 transition-colors cursor-pointer ${
-              phonePreview
-                ? 'bg-[#22C55E] text-[#0B0C0B] font-bold'
-                : 'text-[#F2F2F0]/60 hover:text-[#C8102E]'
-            }`}
-          >
-            {phonePreview ? <Smartphone className="w-3.5 h-3.5" /> : <Monitor className="w-3 h-3" />}
-            <span>{phonePreview ? 'PHONE' : 'DESK'}</span>
-          </button>
-        </div>
       )}
       </div>
     </div>

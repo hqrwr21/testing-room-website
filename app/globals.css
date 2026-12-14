@@ -14,8 +14,7 @@
 }
 
 html,
-body,
-#root {
+body {
   min-width: 320px;
   min-height: 100%;
   margin: 0;
@@ -24,4 +23,21 @@ body,
 body {
   min-height: 100vh;
   background: #181816;
+}
+
+.player-shell:fullscreen,
+.player-shell:-webkit-full-screen {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: #0d0d0b;
+  border: none;
+}
+
+.player-shell:fullscreen .player-stage,
+.player-shell:-webkit-full-screen .player-stage {
+  flex: 1 1 auto;
+  aspect-ratio: auto;
+  height: auto;
 }
