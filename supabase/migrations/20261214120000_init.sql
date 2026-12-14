@@ -38,11 +38,14 @@ CREATE TABLE IF NOT EXISTS sponsor_keys (
 -- O, I, and L are already outside Crockford; 0 and 1 are removed as well.
 -- 23456789ABCDEFGHJKMNPQRSTVWXYZ (30 characters). Must match lib/keys.ts.
 
+-- Supabase installs pgcrypto in the extensions schema, not public.
+-- search_path must include extensions or gen_random_bytes is invisible.
+-- pg_catalog (gen_random_uuid, get_byte, NOW) stays on the path implicitly.
 CREATE OR REPLACE FUNCTION generate_sponsor_code()
 RETURNS varchar
 LANGUAGE plpgsql
 VOLATILE
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 DECLARE
   alphabet constant text := '23456789ABCDEFGHJKMNPQRSTVWXYZ';

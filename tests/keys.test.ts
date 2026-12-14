@@ -47,5 +47,6 @@ test('the SQL generator uses the same alphabet and check constraint', () => {
     /CHECK \(code ~ '\^TR-\[23456789ABCDEFGHJKMNPQRSTVWXYZ\]\{4\}-\[23456789ABCDEFGHJKMNPQRSTVWXYZ\]\{4\}\$'\)/,
   );
   assert.match(sql, /gen_random_bytes/);
+  assert.match(sql, /SET search_path = public, extensions/);
   assert.match(sql, /b < 240/);
 });

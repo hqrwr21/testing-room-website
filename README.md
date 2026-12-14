@@ -88,7 +88,7 @@ Copy [`.env.example`](.env.example) to `.env.local` for local development. On Ve
 | `ADMIN_MASTER_KEY` | What you type on the gate to open the ledger. Any long random string. Case-sensitive. |
 | `JWT_SECRET` | Signs the session cookie. At least 32 random characters. |
 | `IP_HASH_SALT` | Salt for the SHA-256 IP hash stored in audit logs and the rate limiter. |
-| `DATABASE_URL` | Supabase Postgres URI (session pooler or direct). |
+| `DATABASE_URL` | Supabase Postgres URI. On Vercel, use the transaction pooler string (port **6543**) copied from **Supabase → Connect**. |
 | `MUX_PLAYBACK_ID` | Signed playback id. |
 | `MUX_SIGNING_KEY_ID` | Mux signing key id. |
 | `MUX_SIGNING_PRIVATE_KEY` | Mux private key, base64 or PEM. |
@@ -113,7 +113,7 @@ Open [http://localhost:3000](http://localhost:3000). Enter a sponsor code or `AD
 
 1. Push this repository to GitHub.
 2. Import the project in Vercel. Framework preset: Next.js. Build command: `npm run build`.
-3. Add every variable from the table above.
+3. Add every variable from the table above. For `DATABASE_URL`, open **Supabase → Connect**, choose the **transaction pooler** (port **6543**), and paste that URI. The session pooler (5432) and the direct connection are the wrong strings for Vercel.
 4. Deploy.
 5. Enter the admin key, then **ISSUE KEY** (or use the Table Editor) to provision real sponsors.
 
