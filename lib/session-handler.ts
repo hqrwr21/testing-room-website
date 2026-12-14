@@ -39,8 +39,8 @@ export async function handleHeartbeat(request: NextRequest) {
       status: 'ACTIVE',
       expiresAt: result.expiresAt,
       serverNow: result.serverNow,
-      refreshedHlsUrl: result.playback.hlsUrl,
-      tokenExpiresInSec: result.playback.tokenExpiresInSec,
+      refreshedHlsUrl: result.playback?.hlsUrl ?? null,
+      tokenExpiresInSec: result.playback?.tokenExpiresInSec ?? null,
       code: result.code,
       sponsorName: result.sponsorName,
     });

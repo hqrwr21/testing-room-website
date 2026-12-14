@@ -247,11 +247,21 @@ export default function App() {
       expiresAt: Date.parse(data.expiresAt),
       expiredTimestamp: null,
     }));
+    applyPlaybackUrl(typeof data.refreshedHlsUrl === 'string' ? data.refreshedHlsUrl : null, force);
+  }
+
+  function applyPlaybackUrl(url: string | null, force = false) {
+    if (!url) {
+      hlsUrlRef.current = null;
+      tokenAppliedAt.current = 0;
+      setHlsUrl(null);
+      return;
+    }
     const age = Date.now() - tokenAppliedAt.current;
     if (force || !hlsUrlRef.current || age > PLAYBACK_REFRESH_AFTER_MS) {
-      hlsUrlRef.current = data.refreshedHlsUrl;
+      hlsUrlRef.current = url;
       tokenAppliedAt.current = Date.now();
-      setHlsUrl(data.refreshedHlsUrl);
+      setHlsUrl(url);
     }
   }
 
@@ -276,9 +286,7 @@ export default function App() {
         if (heartbeat.ok) {
           const data = await heartbeat.json();
           applyServerNow(data.serverNow);
-          tokenAppliedAt.current = Date.now();
-          hlsUrlRef.current = data.refreshedHlsUrl;
-          setHlsUrl(data.refreshedHlsUrl);
+          applyPlaybackUrl(typeof data.refreshedHlsUrl === 'string' ? data.refreshedHlsUrl : null, true);
           setActiveSession({
             code: data.code,
             sponsorName: data.sponsorName,
@@ -408,9 +416,7 @@ export default function App() {
         return;
       }
       applyServerNow(data.session.serverNow);
-      tokenAppliedAt.current = Date.now();
-      hlsUrlRef.current = data.playback.hlsUrl;
-      setHlsUrl(data.playback.hlsUrl);
+      applyPlaybackUrl(data.playback?.hlsUrl ?? null, true);
       const nextSession: ActiveSession = {
         code: data.session.code,
         sponsorName: data.session.sponsorName,

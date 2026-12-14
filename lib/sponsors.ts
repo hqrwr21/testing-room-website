@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 import type { Tx } from './db';
 import { getSql } from './db';
 import { isValidSponsorCode, normalizeSponsorCode } from './keys';
-import { signPlayback } from './mux';
+import { resolvePlayback, type PlaybackGrant } from './mux';
 import {
   activateKey,
   killAccess,
@@ -203,7 +203,7 @@ export type VerifyResult =
       expiresAt: string;
       serverNow: string;
       jti: string;
-      playback: { hlsUrl: string; tokenExpiresInSec: number };
+      playback: PlaybackGrant | null;
     };
 
 export async function verifySponsor(code: string, device: string, ipHash: string): Promise<VerifyResult> {
@@ -269,7 +269,7 @@ export async function verifySponsor(code: string, device: string, ipHash: string
 
     views += 1;
     const jti = randomUUID();
-    const playback = await signPlayback();
+    const playback = await resolvePlayback();
     await persist(tx, row.id, state, { views, lastDevice: device, jti });
     if (first) {
       await insertAudit(tx, { sponsorKeyId: row.id, eventType: 'ACTIVATED', device, ipHash });
@@ -301,7 +301,7 @@ export type HeartbeatResult =
       sponsorName: string;
       expiresAt: string;
       serverNow: string;
-      playback: { hlsUrl: string; tokenExpiresInSec: number };
+      playback: PlaybackGrant | null;
     };
 
 export async function heartbeatSponsor(
@@ -343,7 +343,7 @@ export async function heartbeatSponsor(
       device,
       ipHash,
     });
-    const playback = await signPlayback();
+    const playback = await resolvePlayback();
     return {
       type: 'active',
       code: row.code,
