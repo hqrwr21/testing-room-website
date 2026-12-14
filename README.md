@@ -77,7 +77,7 @@ The script loads `.env.local` or `.env` if those files exist. It inserts five st
 3. In Mux, restrict playback referrers to your production domain when you are ready to go live.
 4. Put `MUX_PLAYBACK_ID`, `MUX_SIGNING_KEY_ID`, and `MUX_SIGNING_PRIVATE_KEY` in the environment. The app signs a 15-minute playback JWT and refreshes it from the screening-room heartbeat. The forensic `sponsor_code` watermark stays on top of the player, including fullscreen.
 
-A sponsor cannot enter until those three values are set. The response never contains an MP4 URL.
+You can leave all three Mux variables unset. Sponsor entry, the countdown, kill/restore, and expiry still run. Verify and heartbeat return `playback: null`, and the screening room shows **VIDEO NOT CONFIGURED** in place of the player, with the watermark still on that frame. The server logs `VIDEO TEST MODE` once per process. As soon as all three Mux values are set, the next login and heartbeat use signed playback with no code change. Set `VIDEO_TEST_MODE=true` to keep the placeholder even after Mux is configured. The response never contains an MP4 URL.
 
 ## 6. Environment variables
 
@@ -89,9 +89,10 @@ Copy [`.env.example`](.env.example) to `.env.local` for local development. On Ve
 | `JWT_SECRET` | Signs the session cookie. At least 32 random characters. |
 | `IP_HASH_SALT` | Salt for the SHA-256 IP hash stored in audit logs and the rate limiter. |
 | `DATABASE_URL` | Supabase Postgres URI. On Vercel, use the transaction pooler string (port **6543**) copied from **Supabase → Connect**. |
-| `MUX_PLAYBACK_ID` | Signed playback id. |
+| `MUX_PLAYBACK_ID` | Signed playback id. Leave blank, with the other Mux vars, to test without video. |
 | `MUX_SIGNING_KEY_ID` | Mux signing key id. |
 | `MUX_SIGNING_PRIVATE_KEY` | Mux private key, base64 or PEM. |
+| `VIDEO_TEST_MODE` | Optional. `true` forces the no-video placeholder even when the Mux vars are set. |
 
 Generate secrets with `openssl rand -base64 32`. Do not prefix any of these with `NEXT_PUBLIC_`. Do not commit `.env` or `.env.local`.
 

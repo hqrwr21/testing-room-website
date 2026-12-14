@@ -22,6 +22,24 @@ function formatClock(seconds: number): string {
   return `${mins}:${secs}`;
 }
 
+function SponsorWatermark({ sponsorCode }: { sponsorCode: string }) {
+  return (
+    <div className="absolute inset-0 z-10 pointer-events-none select-none flex flex-col justify-between p-4 sm:p-10 opacity-[0.065]">
+      <div className="flex justify-between gap-2 font-mono text-[9px] sm:text-sm tracking-[0.2em] sm:tracking-[0.35em] text-[#F2F2F0] uppercase">
+        <span>{sponsorCode}</span>
+        <span>{sponsorCode}</span>
+      </div>
+      <div className="flex justify-center -rotate-6 font-mono text-xs sm:text-2xl tracking-[0.22em] sm:tracking-[0.45em] text-[#F2F2F0] uppercase text-center">
+        <span>{sponsorCode} // CONFIDENTIAL</span>
+      </div>
+      <div className="flex justify-between gap-2 font-mono text-[9px] sm:text-sm tracking-[0.2em] sm:tracking-[0.35em] text-[#F2F2F0] uppercase">
+        <span>{sponsorCode}</span>
+        <span>{sponsorCode}</span>
+      </div>
+    </div>
+  );
+}
+
 const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(function FilmPlayer(
   { sponsorCode, hlsUrl, lowFx, onNeedFreshToken },
   ref,
@@ -136,6 +154,34 @@ const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(function FilmPl
     }
   };
 
+  if (!hlsUrl) {
+    return (
+      <div
+        ref={playerContainerRef}
+        data-fx={lowFx ? 'low' : 'full'}
+        className="player-shell relative w-full bg-[#0D0D0B] border border-[#C8102E]/60 shadow-2xl overflow-hidden"
+      >
+        <div className="absolute top-0 left-0 right-0 z-20 flex items-center gap-2 px-3 sm:px-4 py-2.5 sm:py-3 bg-gradient-to-b from-black/90 to-transparent pointer-events-none">
+          <span className="inline-block w-2 h-2 rounded-full bg-[#C8102E] shrink-0" />
+          <span className="font-mono text-[9px] sm:text-[11px] tracking-[0.14em] sm:tracking-[0.2em] text-[#F2F2F0]/90 uppercase truncate">
+            PRE-RELEASE MASTER // WORKPRINT
+          </span>
+        </div>
+        <div className="player-stage relative w-full aspect-video flex items-center justify-center overflow-hidden bg-black">
+          <SponsorWatermark sponsorCode={sponsorCode} />
+          <div className="relative z-20 px-6 text-center">
+            <p className="font-mono text-sm sm:text-base tracking-[0.28em] uppercase text-[#C8102E]">
+              VIDEO NOT CONFIGURED
+            </p>
+            <p className="mt-3 font-mono text-[10px] sm:text-[11px] tracking-[0.18em] uppercase text-[#F2F2F0]/55">
+              COUNTDOWN AND WATERMARK REMAIN ACTIVE
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       ref={playerContainerRef}
@@ -183,19 +229,7 @@ const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(function FilmPl
           }}
         />
 
-        <div className="absolute inset-0 z-10 pointer-events-none select-none flex flex-col justify-between p-4 sm:p-10 opacity-[0.065]">
-          <div className="flex justify-between gap-2 font-mono text-[9px] sm:text-sm tracking-[0.2em] sm:tracking-[0.35em] text-[#F2F2F0] uppercase">
-            <span>{sponsorCode}</span>
-            <span>{sponsorCode}</span>
-          </div>
-          <div className="flex justify-center -rotate-6 font-mono text-xs sm:text-2xl tracking-[0.22em] sm:tracking-[0.45em] text-[#F2F2F0] uppercase text-center">
-            <span>{sponsorCode} // CONFIDENTIAL</span>
-          </div>
-          <div className="flex justify-between gap-2 font-mono text-[9px] sm:text-sm tracking-[0.2em] sm:tracking-[0.35em] text-[#F2F2F0] uppercase">
-            <span>{sponsorCode}</span>
-            <span>{sponsorCode}</span>
-          </div>
-        </div>
+        <SponsorWatermark sponsorCode={sponsorCode} />
 
         {streamError && (
           <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/70 px-6">
