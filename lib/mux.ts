@@ -1,3 +1,4 @@
+import { createPrivateKey } from 'node:crypto';
 import { importPKCS8, SignJWT } from 'jose';
 import { PLAYBACK_TTL_SECONDS } from './constants';
 import { ConfigError, requiredEnv } from './env';
@@ -51,23 +52,73 @@ export async function resolvePlayback(env: NodeJS.ProcessEnv = process.env): Pro
   return signPlayback();
 }
 
-function normalizePrivateKey(raw: string): string {
+const UNREADABLE_KEY = 'MUX_SIGNING_PRIVATE_KEY could not be parsed as an RSA private key. Use a PEM or base64 PEM in PKCS#1 or PKCS#8 form.';
+
+/** Accept a raw PEM, a base64 PEM, or a PEM whose newlines were escaped as \\n. */
+export function normalizePrivateKey(raw: string): string {
   const trimmed = raw.trim().replace(/\\n/g, '\n');
   if (trimmed.includes('BEGIN')) return trimmed;
   const decoded = Buffer.from(trimmed, 'base64').toString('utf8');
   if (!decoded.includes('BEGIN')) {
-    throw new ConfigError('MUX_SIGNING_PRIVATE_KEY must be a PEM or a base64-encoded PEM');
+    throw new ConfigError(UNREADABLE_KEY);
   }
   return decoded;
+}
+
+/**
+ * Mux dashboard keys are base64 of a PKCS#1 PEM (`BEGIN RSA PRIVATE KEY`).
+ * jose's importPKCS8 only accepts PKCS#8, so every accepted form is exported
+ * through node:crypto first.
+ */
+export function toPkcs8Pem(raw: string): string {
+  const pem = normalizePrivateKey(raw);
+  try {
+    const exported = createPrivateKey(pem).export({ type: 'pkcs8', format: 'pem' });
+    const pkcs8 = typeof exported === 'string' ? exported : exported.toString('utf8');
+    if (!pkcs8.includes('BEGIN PRIVATE KEY')) {
+      throw new Error('pkcs8 export was empty');
+    }
+    return pkcs8;
+  } catch (error) {
+    if (error instanceof ConfigError) throw error;
+    throw new ConfigError(UNREADABLE_KEY);
+  }
+}
+
+export async function signPlaybackJwt(input: {
+  privateKey: string;
+  playbackId: string;
+  keyId: string;
+  expiresInSeconds?: number;
+}): Promise<string> {
+  let key: CryptoKey;
+  try {
+    key = await importPKCS8(toPkcs8Pem(input.privateKey), 'RS256');
+  } catch (error) {
+    if (error instanceof ConfigError) throw error;
+    throw new ConfigError(UNREADABLE_KEY);
+  }
+  return new SignJWT({
+    sub: input.playbackId,
+    aud: 'v',
+  })
+    .setProtectedHeader({ alg: 'RS256', kid: input.keyId, typ: 'JWT' })
+    .setExpirationTime(`${input.expiresInSeconds ?? PLAYBACK_TTL_SECONDS}s`)
+    .sign(key);
 }
 
 async function signingKey(): Promise<{ key: CryptoKey; keyId: string; playbackId: string }> {
   const playbackId = requiredEnv('MUX_PLAYBACK_ID');
   const keyId = requiredEnv('MUX_SIGNING_KEY_ID');
-  const pem = normalizePrivateKey(requiredEnv('MUX_SIGNING_PRIVATE_KEY'));
-  if (!cachedKey || cachedPem !== pem) {
-    cachedPem = pem;
-    cachedKey = importPKCS8(pem, 'RS256');
+  const pkcs8 = toPkcs8Pem(requiredEnv('MUX_SIGNING_PRIVATE_KEY'));
+  if (!cachedKey || cachedPem !== pkcs8) {
+    cachedPem = pkcs8;
+    cachedKey = importPKCS8(pkcs8, 'RS256').catch((error: unknown) => {
+      cachedKey = null;
+      cachedPem = null;
+      if (error instanceof ConfigError) throw error;
+      throw new ConfigError(UNREADABLE_KEY);
+    });
   }
   return { key: await cachedKey, keyId, playbackId };
 }
