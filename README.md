@@ -79,6 +79,12 @@ The script loads `.env.local` or `.env` if those files exist. It inserts five st
 
 You can leave all three Mux variables unset. Sponsor entry, the countdown, kill/restore, and expiry still run. Verify and heartbeat return `playback: null`, and the screening room shows **VIDEO NOT CONFIGURED** in place of the player, with the watermark still on that frame. The server logs `VIDEO TEST MODE` once per process. As soon as all three Mux values are set, the next login and heartbeat use signed playback with no code change. Set `VIDEO_TEST_MODE=true` to keep the placeholder even after Mux is configured. The response never contains an MP4 URL.
 
+### Optional Mux DRM
+
+Mux DRM must be enabled for the Mux environment, and the asset must have a DRM-policy playback ID created with that environment's DRM configuration. DRM is a paid Mux Video add-on; the [current DRM guide](https://www.mux.com/docs/guides/protect-videos-with-drm) lists its access and per-license pricing. Apple playback also requires an Apple FairPlay certificate and Mux onboarding. Widevine and PlayReady certificates are managed by Mux.
+
+Set `MUX_DRM_PLAYBACK_ID` to the DRM-policy playback ID after Mux setup. The app then signs both the video token and DRM license token and supplies the appropriate Widevine, PlayReady, or FairPlay license URLs to the player. Without this variable, playback remains signed HLS without DRM and screenshots may still capture the video. DRM can block captures only on supported devices and capture paths; it is not universal protection.
+
 ## 6. Environment variables
 
 Copy [`.env.example`](.env.example) to `.env.local` for local development. On Vercel, set the same names in **Project → Settings → Environment Variables** for Production (and Preview, if you use it).
@@ -90,6 +96,7 @@ Copy [`.env.example`](.env.example) to `.env.local` for local development. On Ve
 | `IP_HASH_SALT` | Salt for the SHA-256 IP hash stored in audit logs and the rate limiter. |
 | `DATABASE_URL` | Supabase Postgres URI. On Vercel, use the transaction pooler string (port **6543**) copied from **Supabase → Connect**. |
 | `MUX_PLAYBACK_ID` | Signed playback id. Leave blank, with the other Mux vars, to test without video. |
+| `MUX_DRM_PLAYBACK_ID` | Optional DRM-policy playback ID. Requires Mux DRM activation; takes precedence over `MUX_PLAYBACK_ID`. |
 | `MUX_SIGNING_KEY_ID` | Mux signing key id. |
 | `MUX_SIGNING_PRIVATE_KEY` | Mux private key, base64 or PEM. |
 | `VIDEO_TEST_MODE` | Optional. `true` forces the no-video placeholder even when the Mux vars are set. |
