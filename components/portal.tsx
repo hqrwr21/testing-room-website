@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import Image from 'next/image';
 import {
   Activity,
   ArrowRight,
@@ -866,7 +867,27 @@ export default function App() {
          ===================================================================== */}
       {viewState === 'GATEKEEPER' && (
         <main className="relative z-10 flex-1 flex flex-col items-center justify-between px-4 sm:px-8 pt-8 sm:pt-12 pb-14 sm:pb-8">
-          <div className="flex-1 w-full flex items-center justify-center">
+          <div className="relative flex-1 w-full flex items-center justify-center">
+            {!phonePreview && (
+              <div className="pointer-events-none absolute inset-0 z-0 hidden items-center justify-between px-2 lg:flex xl:px-8">
+                <Image
+                  src="/logos/LXK%20-%20MAIN%20LOGO%20-%20WHITE.png"
+                  alt="LXK Productions"
+                  width={1080}
+                  height={1081}
+                  sizes="(min-width: 1280px) 192px, 128px"
+                  className="h-32 w-32 object-contain opacity-50 xl:h-48 xl:w-48"
+                />
+                <Image
+                  src="/logos/STUDIO%20BYTES%20LOGO%20-%20WHITE%20RED.png"
+                  alt="Studio Bytes"
+                  width={4000}
+                  height={4412}
+                  sizes="(min-width: 1280px) 192px, 128px"
+                  className="h-32 w-32 object-contain opacity-50 xl:h-48 xl:w-48"
+                />
+              </div>
+            )}
             {welcomeSponsor ? (
               <div className="max-w-lg w-full bg-[#11110F]/95 border-2 border-[#22C55E] p-5 sm:p-12 text-center shadow-[0_0_80px_rgba(34,197,94,0.22)] relative">
                 <span className="absolute top-0 left-0 w-3 h-3 border-t-2 border-l-2 border-[#F2F2F0]" />
@@ -1834,12 +1855,28 @@ export default function App() {
               SYSTEMS &amp; UI BY // JOHN HARRY PASCUAL &amp; PAUL WILSON TAN
             </p>
           )}
+          <div className="flex justify-center gap-8 py-3 lg:hidden" aria-label="Production logos">
+            <Image
+              src="/logos/LXK%20-%20MAIN%20LOGO%20-%20WHITE.png"
+              alt="LXK Productions"
+              width={1080}
+              height={1081}
+              className="h-14 w-14 object-contain opacity-50"
+            />
+            <Image
+              src="/logos/STUDIO%20BYTES%20LOGO%20-%20WHITE%20RED.png"
+              alt="Studio Bytes"
+              width={4000}
+              height={4412}
+              className="h-14 w-14 object-contain opacity-50"
+            />
+          </div>
           <p
             className={`font-mono ${
               phonePreview ? 'text-[9px] tracking-[0.12em]' : 'text-[9px] sm:text-[10px] tracking-[0.12em] sm:tracking-[0.22em]'
             } uppercase text-[#C8102E]/75`}
           >
-            © 2026 LEXIKAM PRODUCTIONS & STUDIO BYTES // ALL RIGHTS RESERVED
+            © 2026 LEXIKAM PRODUCTIONS // ALL RIGHTS RESERVED
           </p>
         </footer>
       )}
