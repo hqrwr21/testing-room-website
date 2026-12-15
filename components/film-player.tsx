@@ -10,6 +10,8 @@ export type FilmPlayerHandle = {
 type FilmPlayerProps = {
   sponsorCode: string;
   hlsUrl: string | null;
+  playbackId: string | null;
+  drmLicenseToken: string | null;
   lowFx: boolean;
   onNeedFreshToken?: () => void;
 };
@@ -41,7 +43,7 @@ function SponsorWatermark({ sponsorCode }: { sponsorCode: string }) {
 }
 
 const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(function FilmPlayer(
-  { sponsorCode, hlsUrl, lowFx, onNeedFreshToken },
+  { sponsorCode, hlsUrl, playbackId, drmLicenseToken, lowFx, onNeedFreshToken },
   ref,
 ) {
   const playerContainerRef = useRef<HTMLDivElement>(null);
@@ -73,6 +75,8 @@ const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(function FilmPl
     if (!video || !hlsUrl) return;
     let cancelled = false;
     let hls: { destroy: () => void; loadSource: (url: string) => void } | null = null;
+    let nativeEncryptedHandler: ((event: MediaEncryptedEvent) => void) | null = null;
+    let nativeReadyHandler: (() => void) | null = null;
 
     const seekBack = () => {
       if (resumeAt.current > 0 && Number.isFinite(video.duration)) {
@@ -80,59 +84,154 @@ const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(function FilmPl
       }
     };
 
+    const startNativePlayback = (drm: boolean) => {
+      if (drm && (!playbackId || !drmLicenseToken)) {
+        setStreamError('DRM PLAYBACK CONFIGURATION IS INCOMPLETE.');
+        setIsPlaying(false);
+        return;
+      }
+
+      if (drm && playbackId && drmLicenseToken) {
+        const encodedId = encodeURIComponent(playbackId);
+        const token = encodeURIComponent(drmLicenseToken);
+        const certificateUrl = `https://license.mux.com/appcert/fairplay/${encodedId}?token=${token}`;
+        const licenseUrl = `https://license.mux.com/license/fairplay/${encodedId}?token=${token}`;
+
+        nativeEncryptedHandler = async (event) => {
+          try {
+            if (!event.initData) throw new Error('FairPlay initialization data is missing.');
+            const access = await navigator.requestMediaKeySystemAccess('com.apple.fps', [{
+              initDataTypes: [event.initDataType],
+              videoCapabilities: [{ contentType: 'application/vnd.apple.mpegurl', robustness: '' }],
+              distinctiveIdentifier: 'not-allowed',
+              persistentState: 'not-allowed',
+              sessionTypes: ['temporary'],
+            }]);
+            const keys = await access.createMediaKeys();
+            const certificateResponse = await fetch(certificateUrl);
+            if (!certificateResponse.ok) throw new Error('FairPlay certificate request failed.');
+            await keys.setServerCertificate(new Uint8Array(await certificateResponse.arrayBuffer()));
+            await video.setMediaKeys(keys);
+
+            const session = keys.createSession();
+            const challenge = await new Promise<ArrayBuffer>((resolve, reject) => {
+              session.addEventListener('message', (messageEvent) => {
+                resolve((messageEvent as MediaKeyMessageEvent).message);
+              }, { once: true });
+              void session.generateRequest(event.initDataType, event.initData!).catch(reject);
+            });
+            const licenseResponse = await fetch(licenseUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/octet-stream' },
+              body: challenge,
+            });
+            if (!licenseResponse.ok) throw new Error('FairPlay license request failed.');
+            await session.update(await licenseResponse.arrayBuffer());
+            if (resumeAt.current > 0) seekBack();
+            video.play().catch(() => setIsPlaying(false));
+          } catch {
+            setStreamError('DRM LICENSE FAILED // TRY A SUPPORTED BROWSER.');
+            setIsPlaying(false);
+          }
+        };
+        video.addEventListener('encrypted', nativeEncryptedHandler);
+      }
+
+      nativeReadyHandler = () => {
+        if (resumeAt.current > 0) seekBack();
+        if (!drm) video.play().catch(() => setIsPlaying(false));
+      };
+      video.addEventListener('loadedmetadata', nativeReadyHandler, { once: true });
+      video.src = hlsUrl;
+    };
+
     const start = async () => {
       recoveries.current = 0;
       setStreamError('');
       const resume = resumeAt.current > 0;
-      if (video.canPlayType('application/vnd.apple.mpegurl')) {
-        video.src = hlsUrl;
-        const onReady = () => {
-          if (resume) seekBack();
-          video.play().catch(() => setIsPlaying(false));
-          video.removeEventListener('loadedmetadata', onReady);
-        };
-        video.addEventListener('loadedmetadata', onReady);
+      const drmEnabled = Boolean(drmLicenseToken);
+      if (!drmEnabled && video.canPlayType('application/vnd.apple.mpegurl')) {
+        startNativePlayback(false);
         return;
       }
 
       const { default: Hls } = await import('hls.js');
       if (cancelled) return;
-      if (!Hls.isSupported()) {
-        setStreamError('THIS BROWSER CANNOT PLAY HLS.');
+
+      if (drmEnabled && !playbackId) {
+        setStreamError('DRM PLAYBACK CONFIGURATION IS INCOMPLETE.');
         setIsPlaying(false);
         return;
       }
-      const player = new Hls({ enableWorker: true, capLevelToPlayerSize: true });
-      hls = player;
-      player.attachMedia(video);
-      player.on(Hls.Events.MANIFEST_PARSED, () => {
-        if (resume) seekBack();
-        video.play().catch(() => setIsPlaying(false));
-      });
-      player.on(Hls.Events.ERROR, (_event, data) => {
-        if (!data.fatal) return;
-        if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
-          player.recoverMediaError();
-          return;
-        }
-        if (recoveries.current < 2) {
-          recoveries.current += 1;
-          onNeedFreshTokenRef.current?.();
-          return;
-        }
-        setStreamError('SIGNAL LOST // STREAM REJECTED');
+
+      if (Hls.isSupported()) {
+        const encodedId = playbackId ? encodeURIComponent(playbackId) : '';
+        const token = drmLicenseToken ? encodeURIComponent(drmLicenseToken) : '';
+        const drmSystems = drmEnabled && encodedId && token ? {
+          'com.widevine.alpha': {
+            licenseUrl: `https://license.mux.com/license/widevine/${encodedId}?token=${token}`,
+          },
+          'com.microsoft.playready': {
+            licenseUrl: `https://license.mux.com/license/playready/${encodedId}?token=${token}`,
+          },
+          'com.apple.fps': {
+            licenseUrl: `https://license.mux.com/license/fairplay/${encodedId}?token=${token}`,
+            serverCertificateUrl: `https://license.mux.com/appcert/fairplay/${encodedId}?token=${token}`,
+          },
+        } : undefined;
+        const player = new Hls({
+          enableWorker: true,
+          capLevelToPlayerSize: true,
+          ...(drmSystems ? { emeEnabled: true, drmSystems } : {}),
+        });
+        hls = player;
+        player.attachMedia(video);
+        player.on(Hls.Events.MANIFEST_PARSED, () => {
+          if (resume) seekBack();
+          video.play().catch(() => setIsPlaying(false));
+        });
+        player.on(Hls.Events.ERROR, (_event, data) => {
+          if (!data.fatal) return;
+          if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+            player.recoverMediaError();
+            return;
+          }
+          if (recoveries.current < 2) {
+            recoveries.current += 1;
+            onNeedFreshTokenRef.current?.();
+            return;
+          }
+          setStreamError(drmEnabled ? 'DRM SIGNAL LOST // STREAM REJECTED' : 'SIGNAL LOST // STREAM REJECTED');
+          setIsPlaying(false);
+        });
+        player.loadSource(hlsUrl);
+        return;
+      }
+
+      if (video.canPlayType('application/vnd.apple.mpegurl')) {
+        startNativePlayback(drmEnabled);
+        return;
+      }
+
+      if (drmEnabled) {
+        setStreamError('DRM PLAYBACK REQUIRES A COMPATIBLE BROWSER.');
         setIsPlaying(false);
-      });
-      player.loadSource(hlsUrl);
+        return;
+      }
+
+      setStreamError('THIS BROWSER CANNOT PLAY HLS.');
+      setIsPlaying(false);
     };
 
     void start();
     return () => {
       cancelled = true;
       hls?.destroy();
+      if (nativeEncryptedHandler) video.removeEventListener('encrypted', nativeEncryptedHandler);
+      if (nativeReadyHandler) video.removeEventListener('loadedmetadata', nativeReadyHandler);
       video.pause();
     };
-  }, [hlsUrl]);
+  }, [drmLicenseToken, hlsUrl, playbackId]);
 
   const togglePlay = () => {
     const video = videoRef.current;
@@ -191,9 +290,6 @@ const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(function FilmPl
       <div className="absolute top-0 left-0 right-0 z-20 flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2.5 sm:py-3 bg-gradient-to-b from-black/90 to-transparent pointer-events-none">
         <div className="flex items-center gap-2">
           <span className="inline-block w-2 h-2 rounded-full bg-[#C8102E] animate-pulse shrink-0" />
-          <span className="font-mono text-[9px] sm:text-[11px] tracking-[0.14em] sm:tracking-[0.2em] text-[#F2F2F0]/90 uppercase truncate">
-            PRE-RELEASE MASTER // WORKPRINT
-          </span>
         </div>
       </div>
 
@@ -301,9 +397,6 @@ const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(function FilmPl
           </div>
 
           <div className="flex items-center gap-4">
-            <span className="hidden md:inline-block font-mono text-[10px] tracking-[0.2em] text-[#F2F2F0]/50 uppercase">
-              SIGNED HLS // MUX
-            </span>
             <button
               type="button"
               onClick={handleFullscreen}

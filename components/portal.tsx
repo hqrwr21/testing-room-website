@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import FilmPlayer, { type FilmPlayerHandle } from '@/components/film-player';
 import { ADMIN_POLL_INTERVAL_MS, HEARTBEAT_INTERVAL_MS, PLAYBACK_REFRESH_AFTER_MS } from '@/lib/constants';
+import type { PlaybackGrant } from '@/lib/mux';
 import { formatCountdown, type SponsorStatus } from '@/lib/timer';
 
 type SponsorRecord = {
@@ -131,7 +132,7 @@ export default function App() {
     expiredTimestamp: null,
   });
   const [activeTab, setActiveTab] = useState('statement');
-  const [hlsUrl, setHlsUrl] = useState<string | null>(null);
+  const [playbackGrant, setPlaybackGrant] = useState<PlaybackGrant | null>(null);
   const [issueName, setIssueName] = useState('');
   const [issueCode, setIssueCode] = useState('');
   const [issueMinutes, setIssueMinutes] = useState('');
@@ -204,7 +205,7 @@ export default function App() {
     const data = await response.json().catch(() => ({}));
     if (response.status === 403) {
       playerRef.current?.halt();
-      setHlsUrl(null);
+      setPlaybackGrant(null);
       hlsUrlRef.current = null;
       setActiveSession((prev) => ({
         code: data.code || prev.code,
@@ -218,7 +219,7 @@ export default function App() {
     }
     if (response.status === 410) {
       playerRef.current?.halt();
-      setHlsUrl(null);
+      setPlaybackGrant(null);
       hlsUrlRef.current = null;
       setActiveSession((prev) => ({
         code: data.code || prev.code,
@@ -232,7 +233,7 @@ export default function App() {
     }
     if (response.status === 401) {
       playerRef.current?.halt();
-      setHlsUrl(null);
+      setPlaybackGrant(null);
       hlsUrlRef.current = null;
       setLightsOff(false);
       setViewState('GATEKEEPER');
@@ -247,21 +248,21 @@ export default function App() {
       expiresAt: Date.parse(data.expiresAt),
       expiredTimestamp: null,
     }));
-    applyPlaybackUrl(typeof data.refreshedHlsUrl === 'string' ? data.refreshedHlsUrl : null, force);
+    applyPlaybackGrant(data.playback ?? null, force);
   }
 
-  function applyPlaybackUrl(url: string | null, force = false) {
-    if (!url) {
+  function applyPlaybackGrant(grant: PlaybackGrant | null, force = false) {
+    if (!grant?.hlsUrl) {
       hlsUrlRef.current = null;
       tokenAppliedAt.current = 0;
-      setHlsUrl(null);
+      setPlaybackGrant(null);
       return;
     }
     const age = Date.now() - tokenAppliedAt.current;
     if (force || !hlsUrlRef.current || age > PLAYBACK_REFRESH_AFTER_MS) {
-      hlsUrlRef.current = url;
+      hlsUrlRef.current = grant.hlsUrl;
       tokenAppliedAt.current = Date.now();
-      setHlsUrl(url);
+      setPlaybackGrant(grant);
     }
   }
 
@@ -286,7 +287,7 @@ export default function App() {
         if (heartbeat.ok) {
           const data = await heartbeat.json();
           applyServerNow(data.serverNow);
-          applyPlaybackUrl(typeof data.refreshedHlsUrl === 'string' ? data.refreshedHlsUrl : null, true);
+          applyPlaybackGrant(data.playback ?? null, true);
           setActiveSession({
             code: data.code,
             sponsorName: data.sponsorName,
@@ -416,7 +417,7 @@ export default function App() {
         return;
       }
       applyServerNow(data.session.serverNow);
-      applyPlaybackUrl(data.playback?.hlsUrl ?? null, true);
+      applyPlaybackGrant(data.playback ?? null, true);
       const nextSession: ActiveSession = {
         code: data.session.code,
         sponsorName: data.session.sponsorName,
@@ -489,7 +490,7 @@ export default function App() {
     }
     setLightsOff(false);
     setWelcomeSponsor(null);
-    setHlsUrl(null);
+    setPlaybackGrant(null);
     hlsUrlRef.current = null;
     setViewState('GATEKEEPER');
     setCodeInput('');
@@ -1046,7 +1047,9 @@ export default function App() {
           <FilmPlayer
             ref={playerRef}
             sponsorCode={activeSession.code}
-            hlsUrl={hlsUrl}
+            hlsUrl={playbackGrant?.hlsUrl ?? null}
+            playbackId={playbackGrant?.playbackId ?? null}
+            drmLicenseToken={playbackGrant?.drmLicenseToken ?? null}
             lowFx={lowFx}
             onNeedFreshToken={() => {
               void refreshSessionRef.current(true);
