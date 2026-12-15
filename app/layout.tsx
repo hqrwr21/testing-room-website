@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { ProductionLogoBar, ProductionLogoRails } from '@/components/production-logos';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -22,7 +23,13 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        <ProductionLogoRails />
+        <div className="page-frame relative z-10 flex min-h-svh flex-col lg:px-32 xl:px-44">
+          <div className="flex flex-1 flex-col">{children}</div>
+          <ProductionLogoBar />
+        </div>
+      </body>
     </html>
   );
 }

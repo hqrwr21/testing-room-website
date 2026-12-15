@@ -287,12 +287,6 @@ const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(function FilmPl
           cssFullscreen ? 'player-shell-css-fullscreen' : ''
         }`}
       >
-        <div className="absolute top-0 left-0 right-0 z-20 flex items-center gap-2 px-3 sm:px-4 py-2.5 sm:py-3 bg-gradient-to-b from-black/90 to-transparent pointer-events-none">
-          <span className="inline-block w-2 h-2 rounded-full bg-[#C8102E] shrink-0" />
-          <span className="font-mono text-[9px] sm:text-[11px] tracking-[0.14em] sm:tracking-[0.2em] text-[#F2F2F0]/90 uppercase truncate">
-            PRE-RELEASE MASTER // WORKPRINT
-          </span>
-        </div>
         <div className="player-stage relative w-full aspect-video flex items-center justify-center overflow-hidden bg-black">
           <SponsorWatermark sponsorCode={sponsorCode} />
           <div className="relative z-20 px-6 text-center">
@@ -316,15 +310,6 @@ const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(function FilmPl
         cssFullscreen ? 'player-shell-css-fullscreen' : ''
       }`}
     >
-      <div className="absolute top-0 left-0 right-0 z-20 flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2.5 sm:py-3 bg-gradient-to-b from-black/90 to-transparent pointer-events-none">
-        <div className="flex items-center gap-2">
-          <span className="inline-block w-2 h-2 rounded-full bg-[#C8102E] animate-pulse shrink-0" />
-          <span className="font-mono text-[9px] sm:text-[11px] tracking-[0.14em] sm:tracking-[0.2em] text-[#F2F2F0]/90 uppercase truncate">
-            PRE-RELEASE MASTER // WORKPRINT
-          </span>
-        </div>
-      </div>
-
       <div
         onClick={togglePlay}
         className="player-stage relative w-full aspect-video cursor-pointer flex items-center justify-center overflow-hidden bg-black"
@@ -431,20 +416,15 @@ const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(function FilmPl
             </span>
           </div>
 
-          <div className="flex items-center gap-4">
-            <span className="hidden md:inline-block font-mono text-[10px] tracking-[0.2em] text-[#F2F2F0]/50 uppercase">
-              SIGNED HLS // MUX
-            </span>
-            <button
-              type="button"
-              onClick={handleFullscreen}
-              className="flex items-center gap-1.5 text-xs font-mono tracking-widest uppercase text-[#F2F2F0] hover:text-[#C8102E] transition-colors min-h-11 px-2 touch-manipulation"
-              title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-            >
-              <Maximize2 className="w-4 h-4" />
-              <span>{isFullscreen ? 'EXIT' : 'FULLSCREEN'}</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={handleFullscreen}
+            className="flex items-center gap-1.5 text-xs font-mono tracking-widest uppercase text-[#F2F2F0] hover:text-[#C8102E] transition-colors min-h-11 px-2 touch-manipulation"
+            title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+          >
+            <Maximize2 className="w-4 h-4" />
+            <span>{isFullscreen ? 'EXIT' : 'FULLSCREEN'}</span>
+          </button>
         </div>
       </div>
     </div>
