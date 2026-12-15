@@ -2,6 +2,7 @@
 
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Maximize2, Pause, Play, Volume2, VolumeX } from 'lucide-react';
+import { chooseHlsEngine } from '@/lib/hls-engine';
 
 export type FilmPlayerHandle = {
   halt: () => void;
@@ -51,7 +52,7 @@ const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(function FilmPl
   const onNeedFreshTokenRef = useRef(onNeedFreshToken);
   onNeedFreshTokenRef.current = onNeedFreshToken;
 
-  const [isPlaying, setIsPlaying] = useState(true);
+  const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [progress, setProgress] = useState(0);
   const [currentLabel, setCurrentLabel] = useState('00:00');
@@ -72,6 +73,7 @@ const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(function FilmPl
     const video = videoRef.current;
     if (!video || !hlsUrl) return;
     let cancelled = false;
+    let detachNative: (() => void) | null = null;
     let hls: { destroy: () => void; loadSource: (url: string) => void } | null = null;
 
     const seekBack = () => {
@@ -80,34 +82,73 @@ const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(function FilmPl
       }
     };
 
+    const beginPlayback = async () => {
+      try {
+        await video.play();
+        return;
+      } catch {
+        // Unmuted autoplay is blocked without a fresh user gesture. Muted play is allowed.
+      }
+      video.muted = true;
+      setIsMuted(true);
+      try {
+        await video.play();
+      } catch {
+        video.muted = false;
+        setIsMuted(false);
+        setIsPlaying(false);
+      }
+    };
+
     const start = async () => {
       recoveries.current = 0;
       setStreamError('');
       const resume = resumeAt.current > 0;
-      if (video.canPlayType('application/vnd.apple.mpegurl')) {
-        video.src = hlsUrl;
+      const { default: Hls } = await import('hls.js');
+      if (cancelled) return;
+      const engine = chooseHlsEngine({
+        hlsJsSupported: Hls.isSupported(),
+        nativeHls: video.canPlayType('application/vnd.apple.mpegurl'),
+      });
+
+      if (engine === 'native') {
         const onReady = () => {
           if (resume) seekBack();
-          video.play().catch(() => setIsPlaying(false));
+          void beginPlayback();
           video.removeEventListener('loadedmetadata', onReady);
         };
+        const onError = () => {
+          setStreamError('SIGNAL LOST // STREAM REJECTED');
+          setIsPlaying(false);
+        };
+        const detach = () => {
+          video.removeEventListener('loadedmetadata', onReady);
+          video.removeEventListener('error', onError);
+        };
+        detachNative = detach;
         video.addEventListener('loadedmetadata', onReady);
+        video.addEventListener('error', onError);
+        video.src = hlsUrl;
+        if (cancelled) detach();
         return;
       }
 
-      const { default: Hls } = await import('hls.js');
-      if (cancelled) return;
-      if (!Hls.isSupported()) {
+      if (engine === 'none') {
         setStreamError('THIS BROWSER CANNOT PLAY HLS.');
         setIsPlaying(false);
         return;
       }
+
       const player = new Hls({ enableWorker: true, capLevelToPlayerSize: true });
+      if (cancelled) {
+        player.destroy();
+        return;
+      }
       hls = player;
       player.attachMedia(video);
       player.on(Hls.Events.MANIFEST_PARSED, () => {
         if (resume) seekBack();
-        video.play().catch(() => setIsPlaying(false));
+        void beginPlayback();
       });
       player.on(Hls.Events.ERROR, (_event, data) => {
         if (!data.fatal) return;
@@ -129,6 +170,7 @@ const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(function FilmPl
     void start();
     return () => {
       cancelled = true;
+      detachNative?.();
       hls?.destroy();
       video.pause();
     };
