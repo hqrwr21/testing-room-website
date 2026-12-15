@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import Image from 'next/image';
 import {
   Activity,
   ArrowRight,
@@ -625,7 +624,7 @@ export default function App() {
   return (
     <div
       onContextMenu={(e) => e.preventDefault()}
-      className={`min-h-screen transition-colors duration-500 ${
+      className={`flex min-h-full flex-1 flex-col transition-colors duration-500 ${
         phonePreview ? 'bg-[#090908] flex items-center justify-center sm:py-6' : ''
       } text-[#C8102E] font-sans selection:bg-[#C8102E] selection:text-[#181816] relative overflow-x-hidden flex flex-col select-none`}
     >
@@ -633,7 +632,7 @@ export default function App() {
         className={`transition-all duration-300 flex flex-col relative overflow-x-hidden ${
           phonePreview
             ? 'w-full max-w-[395px] min-h-[844px] max-h-[92vh] overflow-y-auto border-2 border-[#C8102E]/70 shadow-[0_0_80px_rgba(200,16,46,0.25)]'
-            : 'min-h-screen w-full flex-1'
+            : 'min-h-full w-full flex-1'
         } ${isTheaterDimmed ? 'bg-[#050504]' : 'bg-[#181816]'} ${
           !lowFx && isErrorGlitching ? 'tr-screen-shake tr-error-flash' : ''
         } ${!lowFx && isEnteringChamber ? 'tr-chamber-flash' : ''}`}
@@ -867,27 +866,7 @@ export default function App() {
          ===================================================================== */}
       {viewState === 'GATEKEEPER' && (
         <main className="relative z-10 flex-1 flex flex-col items-center justify-between px-4 sm:px-8 pt-8 sm:pt-12 pb-14 sm:pb-8">
-          <div className="relative flex-1 w-full flex items-center justify-center">
-            {!phonePreview && (
-              <div className="pointer-events-none absolute inset-0 z-0 hidden items-center justify-between px-2 lg:flex xl:px-8">
-                <Image
-                  src="/logos/LXK%20-%20MAIN%20LOGO%20-%20WHITE.png"
-                  alt="LXK Productions"
-                  width={1080}
-                  height={1081}
-                  sizes="(min-width: 1280px) 192px, 128px"
-                  className="h-32 w-32 object-contain opacity-50 xl:h-48 xl:w-48"
-                />
-                <Image
-                  src="/logos/STUDIO%20BYTES%20LOGO%20-%20WHITE%20RED.png"
-                  alt="Studio Bytes"
-                  width={4000}
-                  height={4412}
-                  sizes="(min-width: 1280px) 192px, 128px"
-                  className="h-32 w-32 object-contain opacity-50 xl:h-48 xl:w-48"
-                />
-              </div>
-            )}
+          <div className="flex-1 w-full flex items-center justify-center">
             {welcomeSponsor ? (
               <div className="max-w-lg w-full bg-[#11110F]/95 border-2 border-[#22C55E] p-5 sm:p-12 text-center shadow-[0_0_80px_rgba(34,197,94,0.22)] relative">
                 <span className="absolute top-0 left-0 w-3 h-3 border-t-2 border-l-2 border-[#F2F2F0]" />
@@ -1058,12 +1037,16 @@ export default function App() {
             className={`mt-3 flex ${
               phonePreview
                 ? 'flex-col items-center text-center gap-2.5'
-                : 'flex-col items-center text-center sm:flex-row sm:items-center sm:justify-between sm:text-left gap-3'
+                : `flex-col items-center text-center gap-3 sm:flex-row sm:items-center sm:text-left ${
+                    isTheaterDimmed ? 'sm:justify-between' : 'sm:justify-end'
+                  }`
             }`}
           >
-            <div className="font-mono text-[10px] tracking-[0.2em] sm:tracking-[0.24em] uppercase text-[#F2F2F0]/40">
-              {isTheaterDimmed ? `ACTIVE KEY // ${activeSession.code}` : '05:00 // MONOCHROME // 1.85:1'}
-            </div>
+            {isTheaterDimmed && (
+              <div className="font-mono text-[10px] tracking-[0.2em] sm:tracking-[0.24em] uppercase text-[#F2F2F0]/40">
+                ACTIVE KEY // {activeSession.code}
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center justify-center gap-2">
               {isTheaterDimmed && (
@@ -1855,22 +1838,6 @@ export default function App() {
               SYSTEMS &amp; UI BY // JOHN HARRY PASCUAL &amp; PAUL WILSON TAN
             </p>
           )}
-          <div className="flex justify-center gap-8 py-3 lg:hidden" aria-label="Production logos">
-            <Image
-              src="/logos/LXK%20-%20MAIN%20LOGO%20-%20WHITE.png"
-              alt="LXK Productions"
-              width={1080}
-              height={1081}
-              className="h-14 w-14 object-contain opacity-50"
-            />
-            <Image
-              src="/logos/STUDIO%20BYTES%20LOGO%20-%20WHITE%20RED.png"
-              alt="Studio Bytes"
-              width={4000}
-              height={4412}
-              className="h-14 w-14 object-contain opacity-50"
-            />
-          </div>
           <p
             className={`font-mono ${
               phonePreview ? 'text-[9px] tracking-[0.12em]' : 'text-[9px] sm:text-[10px] tracking-[0.12em] sm:tracking-[0.22em]'

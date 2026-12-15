@@ -21,7 +21,6 @@ body {
 }
 
 body {
-  min-height: 100vh;
   background: #181816;
 }
 
@@ -74,4 +73,17 @@ body {
 body.tr-player-fullscreen {
   overflow: hidden;
   width: 100%;
+}
+
+/* The header and footer stack above the player. Hide them so fullscreen covers the frame. */
+body.tr-player-fullscreen header,
+body.tr-player-fullscreen footer {
+  visibility: hidden;
+}
+
+/* Fullscreen keeps the frame for the film and the sponsor-code watermark. */
+body.tr-player-fullscreen .production-logos,
+body:has(.player-shell:fullscreen) .production-logos,
+body:has(.player-shell:-webkit-full-screen) .production-logos {
+  display: none;
 }
