@@ -5,7 +5,6 @@ import {
   Activity,
   ArrowRight,
   Ban,
-  Calendar,
   Check,
   CheckCircle2,
   Copy,
@@ -1091,7 +1090,6 @@ export default function App() {
                 <div className="flex border-b border-[#C8102E]/40">
                   {[
                     { id: 'statement', label: "DIRECTOR'S NOTE", icon: FileText },
-                    { id: 'release', label: 'RELEASE SCHEDULE', icon: Calendar }
                   ].map((tab) => {
                     const Icon = tab.icon;
                     return (
@@ -1122,33 +1120,13 @@ export default function App() {
                   >
                     <p>
                       <strong className="text-[#C8102E] uppercase tracking-wider">
-                        TESTING ROOM
+                        WHEN TWO STRANGERS
                       </strong>{' '}
-                      places both participants and audience inside the same clinical perception experiment—examining how bias accumulates quietly through repetition, framing, and what we are conditioned to recognize.
-                    </p>
-                    <p className="text-[#F2F2F0]/65 text-[11px] sm:text-sm font-mono tracking-wide">
-                      Thank you for supporting independent experimental cinema prior to festival and public exhibition.
+                        are subjected to a seemingly ordinary image test, their spontaneous responses expose how easily perception can be shaped by what we are taught to see.
                     </p>
                   </div>
                 )}
 
-                {activeTab === 'release' && (
-                  <div className="py-10 sm:py-16 px-4 sm:px-6 text-center">
-                    <span className="font-mono text-[10px] sm:text-xs tracking-[0.24em] sm:tracking-[0.32em] uppercase text-[#F2F2F0]/50 block mb-3">
-                      OFFICIAL PUBLIC PREMIERE
-                    </span>
-                    <div
-                      className={`${
-                        phonePreview ? 'text-2xl' : 'text-2xl sm:text-6xl'
-                      } font-black tracking-tight uppercase text-[#C8102E] leading-none`}
-                    >
-                      JANUARY 15, 2027
-                    </div>
-                    <p className="mt-4 font-mono text-[11px] sm:text-sm tracking-[0.18em] sm:tracking-[0.24em] uppercase text-[#F2F2F0]/80">
-                      FESTIVAL CIRCUIT &amp; DIGITAL EXHIBITION
-                    </p>
-                  </div>
-                )}
               </div>
 
               {/* Mandatory Sponsor Anti-Piracy & Confidentiality Notice */}
@@ -1861,7 +1839,7 @@ export default function App() {
               phonePreview ? 'text-[9px] tracking-[0.12em]' : 'text-[9px] sm:text-[10px] tracking-[0.12em] sm:tracking-[0.22em]'
             } uppercase text-[#C8102E]/75`}
           >
-            TESTING ROOM™ // ALL RIGHTS RESERVED // 2026
+            © 2026 LEXIKAM PRODUCTIONS & STUDIO BYTES // ALL RIGHTS RESERVED
           </p>
         </footer>
       )}
