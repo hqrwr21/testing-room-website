@@ -839,7 +839,7 @@ export default function App() {
                 type="button"
                 onClick={() => setLowFx(!lowFx)}
                 title="Reduce visual effects for smoother playback while keeping security and watermarks active"
-                className={`font-mono text-[9px] sm:text-[10px] tracking-[0.14em] sm:tracking-[0.22em] uppercase px-2 sm:px-2.5 py-1 border transition-colors cursor-pointer shrink-0 ${
+                className={`font-mono text-[9px] sm:text-[10px] tracking-[0.14em] sm:tracking-[0.22em] uppercase px-2 sm:px-2.5 min-h-11 border transition-colors cursor-pointer shrink-0 touch-manipulation ${
                   lowFx
                     ? 'bg-[#C8102E] border-[#C8102E] text-[#181816] font-bold'
                     : 'border-[#C8102E]/45 text-[#F2F2F0]/70 hover:border-[#C8102E] hover:text-[#C8102E]'
@@ -852,7 +852,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleLockSession}
-                  className="border border-[#C8102E]/60 hover:bg-[#C8102E] text-[#C8102E] hover:text-[#181816] font-mono text-[9px] sm:text-[10px] tracking-[0.14em] sm:tracking-[0.22em] uppercase px-2 sm:px-3 py-1 flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                  className="border border-[#C8102E]/60 hover:bg-[#C8102E] text-[#C8102E] hover:text-[#181816] font-mono text-[9px] sm:text-[10px] tracking-[0.14em] sm:tracking-[0.22em] uppercase px-2 sm:px-3 min-h-11 flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 touch-manipulation"
                 >
                   <Unlock className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                   <span>LOG OUT</span>
@@ -968,7 +968,7 @@ export default function App() {
                       autoComplete="off"
                       spellCheck="false"
                       className={`w-full bg-[#181816] border border-[#C8102E]/50 focus:border-[#C8102E] text-center font-mono ${
-                        phonePreview ? 'text-xs tracking-[0.14em]' : 'text-xs sm:text-lg tracking-[0.14em] sm:tracking-[0.28em]'
+                        phonePreview ? 'text-base tracking-[0.14em]' : 'text-base sm:text-lg tracking-[0.14em] sm:tracking-[0.28em]'
                       } text-[#F2F2F0] placeholder-[#F2F2F0]/20 py-3.5 sm:py-4 px-3 sm:px-4 uppercase focus:outline-none transition-colors`}
                     />
 
@@ -1083,7 +1083,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setLightsOff(!lightsOff)}
-                className={`font-mono text-[11px] tracking-[0.22em] uppercase px-4 py-2 border flex items-center gap-2 transition-colors cursor-pointer ${
+                className={`font-mono text-[11px] tracking-[0.22em] uppercase px-4 min-h-11 border flex items-center gap-2 transition-colors cursor-pointer touch-manipulation ${
                   lightsOff
                     ? 'bg-[#C8102E] border-[#C8102E] text-[#181816] font-bold'
                     : 'bg-[#11110F] border-[#C8102E]/60 text-[#C8102E] hover:bg-[#C8102E] hover:text-[#181816]'

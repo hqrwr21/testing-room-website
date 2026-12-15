@@ -36,8 +36,42 @@ body {
 }
 
 .player-shell:fullscreen .player-stage,
-.player-shell:-webkit-full-screen .player-stage {
+.player-shell:-webkit-full-screen .player-stage,
+.player-shell-css-fullscreen .player-stage {
   flex: 1 1 auto;
   aspect-ratio: auto;
   height: auto;
+  min-height: 0;
+}
+
+.player-shell:fullscreen video,
+.player-shell:-webkit-full-screen video,
+.player-shell-css-fullscreen video {
+  object-fit: contain;
+}
+
+/* iPhone Safari cannot fullscreen a div. This fill keeps the watermark on top. */
+.player-shell-css-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  width: 100%;
+  height: 100svh;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0;
+  border: 0;
+  background: #000;
+  display: flex;
+  flex-direction: column;
+  padding:
+    env(safe-area-inset-top)
+    env(safe-area-inset-right)
+    env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+}
+
+body.tr-player-fullscreen {
+  overflow: hidden;
+  width: 100%;
 }
